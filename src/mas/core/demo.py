@@ -190,6 +190,7 @@ def install() -> None:
     devices.calls_default_id = _calls_default_id
     devices.set_default = _set_default
     devices.usb_ids_of = lambda device_id: None
+    devices.is_active = present
     devices.Presence = _Presence
     meter._open = _open
     mixer.list_sessions = _list_sessions

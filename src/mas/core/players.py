@@ -328,6 +328,14 @@ class Players(threading.Thread):
             self._resume(hushed)
             self._refuse(who, cur)
             return
+        if action != "play":
+            # Refused openly, usually because there is no next track. That says
+            # nothing about pausing it, and one such refusal used to put the
+            # player on the key for the rest of the session. The key is worth a
+            # try only where it cannot skip a track in somebody else's player.
+            if cur is None or cur.source_app_user_model_id == self._last_app:
+                media.tap(action)
+            return
         # Only now, with the key actually about to be pressed, is it fair to
         # conclude anything about addressed commands. Recording it before trying
         # the key marked players broken on the strength of an experiment that

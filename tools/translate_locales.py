@@ -182,15 +182,18 @@ def write_locale(code: str, strings: dict, untranslated: list) -> None:
 
 def rebuild_index() -> None:
     """The dropdown is built from the folder, so adding a language is dropping a
-    file in. English first, then the rest by their own name."""
+    file in. The order in index.json is arranged by hand and stays; a new
+    language goes to the end, to be moved where it belongs."""
+    index = LOCALES / "index.json"
+    order = [i["code"] for i in json.loads(index.read_text(encoding="utf-8"))]
     items = []
     for path in sorted(LOCALES.glob("*.json")):
         if path.name == "index.json":
             continue
         doc = json.loads(path.read_text(encoding="utf-8"))
         items.append({"code": doc["code"], "name": doc["name"]})
-    items.sort(key=lambda i: (i["code"] != "en", i["name"]))
-    (LOCALES / "index.json").write_text(
+    items.sort(key=lambda i: order.index(i["code"]) if i["code"] in order else len(order))
+    index.write_text(
         json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("index.json:", ", ".join(i["code"] for i in items))
 

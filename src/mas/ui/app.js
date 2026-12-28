@@ -1192,6 +1192,8 @@ function renderAll() {
   applyTheme();
   document.documentElement.lang = state.settings.language;
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
+  document.querySelectorAll('[data-tip]').forEach((el) => { el.title = t(el.dataset.tip); });
+  document.querySelectorAll('[data-label]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.label)); });
   renderDevices();
   renderMixer();
   renderSettings();
@@ -1579,8 +1581,7 @@ async function poll() {
     // description comes back.
     if (m.now) {
       const track = [m.now.artist, m.now.title].filter(Boolean).join(' — ');
-      if (!playBtn.dataset.tip) playBtn.dataset.tip = playBtn.title;
-      playBtn.title = m.now.playing && track ? track : playBtn.dataset.tip;
+      playBtn.title = m.now.playing && track ? track : t(playBtn.dataset.tip);
     }
 
     if (m.tab) openTab(m.tab === 'welcome' ? 'devices' : m.tab);

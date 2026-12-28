@@ -322,8 +322,28 @@ def _common_words(a: str, b: str) -> int:
     return n
 
 
+def is_active(device_id: str) -> bool:
+    """Is the endpoint there right now? Asked past the cached list, which
+    learns that a device has gone up to half a second late."""
+    try:
+        return _enumerator().GetDevice(device_id).GetState() == DEVICE_STATE_ACTIVE
+    except Exception:
+        return False
+
+
 def microphone_of(output_id: str) -> Device | None:
-    """The microphone of the same headset as the given output device.
+    """The microphone of the headset the given output belongs to.
+
+    The computer's own speakers have none: the microphone socket on the same
+    sound card shares their name in brackets, and the sound coming back to them
+    used to take that socket over the microphone the person had chosen.
+    """
+    out = next((d for d in list_devices(only_active=True) if d.id == output_id), None)
+    return None if out is None or out.own_speakers else same_card_microphone(output_id)
+
+
+def same_card_microphone(output_id: str) -> Device | None:
+    """The microphone whose name points at the same device as the output's.
 
     First an exact match on the device in parentheses — that is how headphones
     are found whose output and recording are named the same. If there is no exact
@@ -405,7 +425,7 @@ def usb_ids_of(device_id: str) -> tuple[int, int] | None:
 
 
 def tied_microphones() -> set[str]:
-    """Microphones that belong to some output device."""
+    """Microphones that belong to some headset."""
     devs = list_devices(only_active=True)
     out = set()
     for d in devs:
@@ -422,8 +442,9 @@ def standalone_microphone() -> str | None:
     We answer only when there is exactly one: if there are several, guessing
     which of them is "the main one" is above the program's station.
     """
-    free = [d for d in list_devices(only_active=True)
-            if not d.is_output and d.id not in tied_microphones()]
+    devs = list_devices(only_active=True)
+    tied = {m.id for d in devs if d.is_output and (m := same_card_microphone(d.id))}
+    free = [d for d in devs if not d.is_output and d.id not in tied]
     return free[0].id if len(free) == 1 else None
 
 

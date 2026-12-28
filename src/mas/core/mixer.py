@@ -36,7 +36,9 @@ def _sessions():
 
 def _session_name(s) -> str | None:
     """None means a dead session — it must not be shown."""
-    if s.Process is None:
+    # Asked of Windows, not told by the process: its own sounds carry the id of
+    # a process that is gone, exactly like a program that has just been closed.
+    if s._ctl.IsSystemSoundsSession() == 0:      # S_OK
         return SYSTEM_SOUNDS
     try:
         return s.Process.name()

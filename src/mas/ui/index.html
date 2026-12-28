@@ -30,7 +30,7 @@
     <div class="sp">
       <!-- Mini view: two chevrons meeting — "collapse vertically". The button is
            outside .capdrag, otherwise it would become a drag region. -->
-      <button class="iconbtn" id="btn-mini" title="Mini view" aria-label="Mini view">
+      <button class="iconbtn" id="btn-mini" data-tip="mini_view" data-label="mini_view">
         <svg viewBox="0 0 24 24" class="to-mini"><path d="M8 4l4 4 4-4M8 20l4-4 4 4"/></svg>
         <svg viewBox="0 0 24 24" class="to-full"><path d="M8 8l4-4 4 4M8 16l4 4 4-4"/></svg>
       </button>
@@ -38,7 +38,7 @@
            tray, and closing the window already hides it there. Minimizing to the
            taskbar would leave a second trace of a utility that already has a
            tray icon. -->
-      <button class="iconbtn danger" id="btn-close" title="Close to tray" aria-label="Close">
+      <button class="iconbtn danger" id="btn-close" data-tip="close_tray" data-label="close_tray">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
@@ -70,8 +70,7 @@
        value through aria-valuenow, and saying it twice helps nobody. -->
   <section class="console" id="console">
     <div class="knob" id="knob" role="slider" aria-valuemin="0" aria-valuemax="100"
-         aria-valuenow="0" aria-label="Volume" tabindex="0"
-         title="Turn it in a circle, drag up and down, or use the wheel">
+         aria-valuenow="0" data-label="master" tabindex="0" data-tip="knob_tip">
       <svg viewBox="0 0 130 130" id="ticks"></svg>
       <div class="cap-body"></div>
       <div class="ind-hold"><div class="ind" id="ind"></div></div>
@@ -88,13 +87,13 @@
            playing, so it has no right to show a state. The last key switches
            the sound off and stays pressed in while it is. -->
       <div class="transport" id="transport">
-        <button class="tbtn" data-media="prev" title="Previous track" aria-label="Previous track">
+        <button class="tbtn" data-media="prev" data-tip="prev_track" data-label="prev_track">
           <svg viewBox="0 0 24 24" class="ti"><path d="M18.6 5.7 9.6 12l9 6.3z"/><path d="M5.4 5.7h2.4v12.6H5.4z"/></svg>
         </button>
-        <button class="tbtn" data-media="play" title="Pause or resume" aria-label="Pause or resume">
+        <button class="tbtn" data-media="play" data-tip="player_key" data-label="player_key">
           <svg viewBox="0 0 24 24" class="ti"><path d="M4.6 5.6 13 12l-8.4 6.4z"/><path d="M15.4 5.6h1.9v12.8h-1.9z"/><path d="M19 5.6h1.9v12.8H19z"/></svg>
         </button>
-        <button class="tbtn" data-media="next" title="Next track" aria-label="Next track">
+        <button class="tbtn" data-media="next" data-tip="next_track" data-label="next_track">
           <svg viewBox="0 0 24 24" class="ti"><path d="M5.4 5.7 14.4 12l-9 6.3z"/><path d="M16.2 5.7h2.4v12.6h-2.4z"/></svg>
         </button>
         <button class="tbtn sepl" id="btn-mute" aria-pressed="false">

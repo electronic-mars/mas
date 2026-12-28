@@ -5,11 +5,16 @@ One section per release, newest first. Version numbers follow
 
 ## Unreleased
 
+- Glass: every section stands on a plate of its own, under its icon on a coloured
+  tile, and the chosen tab or option is a white pill. The settings used to read as
+  one long list.
+
+## 1.3.0
+
 - a new look, and a choice of three under Settings, Appearance, Style. Standard
   is the same instrument in teal instead of orange. Glass is an ordinary Windows
   window on Windows' own frosted glass, dark or light with the theme: no knob and
-  no display, a plain slider, every section on a plate of its own under a
-  coloured icon, and the explanations of the settings in tooltips.
+  no display, a plain slider, and the explanations of the settings in tooltips.
   Classic is the program exactly as it was, orange and all. The notifications and
   the volume card follow the choice. The frosted glass needs Windows 11 22H2;
   before that the same skin stands on a plain colour;
@@ -36,7 +41,29 @@ One section per release, newest first. Version numbers follow
 - the log names the device chosen for automatic switching, says why a headset is
   not followed, and begins with the version of the program and the build of
   Windows. Two states of an audio output, "not present" and "not plugged in", had
-  their names swapped in it.
+  their names swapped in it;
+- a device chosen in Windows itself counts as chosen. Moved off the headset
+  there, the sound stays where it was put when the headset is switched off;
+  moved onto the headset there, it goes back to the device it came from. Only
+  switches made in the program used to be remembered;
+- a microphone switched off stays off when the headset brings its own: the
+  person used to be heard. On the way back the program switches on only a
+  microphone it had switched off itself;
+- the microphone chosen by hand comes back with the speakers even when the
+  speakers' sound card has a microphone socket of its own. The socket used to
+  be taken for a headset's microphone and chosen instead;
+- "next" on the last track no longer turns the player over to the media key for
+  the rest of the session, where the following pause could reach another player;
+- a program that has just been closed is no longer shown in the mixer as the
+  system sounds;
+- long tab names keep clear of the tab's outline. "Einstellungen",
+  "Inställningar" and "Налаштування" ran into it; such a tab is now a little
+  wider than the others. "Про програму" is back on one line;
+- the hints on the knob, the player keys and the two window buttons follow the
+  chosen language, on the screen and in a screen reader. They were in English
+  everywhere;
+- Thai, Chinese, Japanese and Korean headings and buttons are set without the
+  wide spacing between letters, which is meant for capitals.
 
 ## 1.2.0
 
