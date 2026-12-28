@@ -65,6 +65,10 @@ MARKS = {
     "speaker-desk": "MonitorSpeaker",
     "speaker-radio": "Radio",
     "mark-bird": "Bird",
+    # Our own drawings, not from the set: the logo and its other version, a
+    # speaker with the same ring (tools/make_saturn_marks.py).
+    "mark-saturn": "own",
+    "mark-saturn-speaker": "own",
 }
 
 # Interface icons: settings sections, tabs, volume, utility rows.

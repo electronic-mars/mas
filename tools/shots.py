@@ -99,7 +99,7 @@ class FakeApi:
         self.tab = "devices"
         self.settings = {
             "language": "en", "autostart": True, "switch_communications": True,
-            "sound_on_switch": False, "notify_on_switch": True, "theme": "dark",
+            "sound_on_switch": False, "notify_on_switch": True, "theme": "dark", "skin": "default",
             "switch_button": "left", "hotkey": "Ctrl+Alt+H", "hotkey_ok": True,
             "hotkey_play": "Ctrl+Alt+P", "hotkey_play_ok": True,
             "priority_player": "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
@@ -185,6 +185,9 @@ class FakeApi:
 
     def set_mini(self, **kw):
         return True
+
+    def paint_window(self, **kw):
+        return False
 
     def focus_lost(self):
         return True

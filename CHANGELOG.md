@@ -5,6 +5,16 @@ One section per release, newest first. Version numbers follow
 
 ## Unreleased
 
+- a new look, and a choice of three under Settings, Appearance, Style. Standard
+  is the same instrument in teal instead of orange. Glass is an ordinary Windows
+  window on Windows' own frosted glass, dark or light with the theme: no knob and
+  no display, a plain slider, and the explanations of the settings in tooltips.
+  Classic is the program exactly as it was, orange and all. The notifications and
+  the volume card follow the choice. The frosted glass needs Windows 11 22H2;
+  before that the same skin stands on a plain colour;
+- a new icon: a speaker ringed by two arrows. It is also among the icons a device
+  can have in the tray, together with its second version, a speaker cabinet with
+  the same ring;
 - a wireless headset on a USB receiver is recognised whichever driver Windows
   uses for it. Its USB address was read from a field that is filled in only
   where Intel's audio driver sits in between; with the standard driver the
@@ -20,6 +30,8 @@ One section per release, newest first. Version numbers follow
 - a key pressed on a closed list in the settings opens it. It used to choose the
   next line, or the one starting with that letter, and to save it at once: enough
   to look at the list, close it and press Down for another device to be chosen;
+- the window opens at its full size. It used to come up smaller by the frame
+  Windows gives a window, and grew after a trip to the mini view and back;
 - the log names the device chosen for automatic switching, says why a headset is
   not followed, and begins with the version of the program and the build of
   Windows. Two states of an audio output, "not present" and "not plugged in", had

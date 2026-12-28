@@ -95,7 +95,7 @@ exists to keep a browser page out, not you.
     ],
     "inputs": [ … the microphones, same shape … ],
     "known_outputs": [ … devices seen before, present or not … ],
-    "settings": { … every setting, including "theme" … }
+    "settings": { … every setting, including "theme" and "skin" … }
   }
 }
 ```

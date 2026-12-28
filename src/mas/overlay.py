@@ -173,28 +173,44 @@ def _font(size: int, weight: str = "regular"):
 # wheel card the track underneath.
 CARD_W, CARD_PAD, CARD_R, SHADOW = 340, 14, 14, 12
 WELL, LAMPS, LAMP_H, LAMP_GAP = 40, 20, 5, 3
-ORANGE = (242, 106, 33, 255)
+# skin -> the accent on a dark card and on a light one, as in app.css and glass.css
+ACCENT = {"default": ((56, 163, 171, 255), (31, 111, 118, 255)),
+          "glass": ((63, 166, 173, 255), (40, 126, 133, 255)),
+          "classic": ((242, 106, 33, 255), (242, 106, 33, 255))}
 
 
-def _palette(light: bool) -> dict:
+def _palette(light: bool, skin: str) -> dict:
+    acc = {"acc": ACCENT.get(skin, ACCENT["default"])[light]}
+    if skin == "glass":
+        # A layered window has no glass of its own: the same colours, almost opaque.
+        if light:
+            return {**acc, "bg": (243, 245, 248, 246), "line": (0, 0, 0, 38), "well": (243, 245, 248, 246),
+                    "tx": (27, 27, 27, 255), "tx2": (60, 64, 70, 255), "tx3": (64, 69, 76, 255),
+                    "off": (0, 0, 0, 41), "shadow": 70}
+        return {**acc, "bg": (20, 24, 32, 242), "line": (255, 255, 255, 46), "well": (20, 24, 32, 242),
+                "tx": (243, 243, 243, 255), "tx2": (208, 208, 208, 255), "tx3": (198, 203, 210, 255),
+                "off": (255, 255, 255, 46), "shadow": 120}
     if light:
-        return {"bg": (247, 245, 241, 250), "line": (0, 0, 0, 30), "well": (233, 229, 221, 255),
+        return {**acc, "bg": (247, 245, 241, 250), "line": (0, 0, 0, 30), "well": (233, 229, 221, 255),
                 "tx": (35, 38, 43, 255), "tx2": (92, 97, 105, 255), "tx3": (98, 104, 113, 255),
                 "off": (0, 0, 0, 24), "shadow": 70}
-    return {"bg": (28, 31, 36, 248), "line": (255, 255, 255, 26), "well": (18, 20, 24, 255),
+    return {**acc, "bg": (28, 31, 36, 248), "line": (255, 255, 255, 26), "well": (18, 20, 24, 255),
             "tx": (233, 236, 241, 255), "tx2": (152, 160, 172, 255), "tx3": (136, 144, 155, 255),
             "off": (255, 255, 255, 26), "shadow": 120}
 
 
 def _render(card: dict, light: bool, k: float | None = None):
     """The card as an image, shadow included. `card` holds glyph, title, sub,
-    pct (None for no volume), muted, and optionally caption and track."""
+    pct (None for no volume), muted, and optionally caption, track and skin."""
     from PIL import Image, ImageDraw, ImageFilter
 
     k = scale() if k is None else k
     px = lambda v: int(round(v * k))         # noqa: E731 — panel units to screen pixels
-    c = _palette(light)
+    skin = card.get("skin") or "default"
+    glass = skin == "glass"
+    c = _palette(light, skin)
     pad, w, sh = px(CARD_PAD), px(CARD_W), px(SHADOW)
+    radius = px(8 if glass else CARD_R)      # Windows' own corner on glass
     f_cap, f_title, f_sub = _font(px(9.5), "bold"), _font(px(15), "semibold"), _font(px(12.5))
     f_pct, f_unit, f_track = _font(px(22), "semibold"), _font(px(12)), _font(px(12.5))
     f_track_b = _font(px(12.5), "semibold")
@@ -210,15 +226,18 @@ def _render(card: dict, light: bool, k: float | None = None):
     # the desktop with nothing to say where it ends.
     shadow = Image.new("L", img.size, 0)
     ImageDraw.Draw(shadow).rounded_rectangle((sh, sh + px(3), sh + w, sh + h + px(3)),
-                                             radius=px(CARD_R), fill=c["shadow"])
+                                             radius=radius, fill=c["shadow"])
     shadow = shadow.filter(ImageFilter.GaussianBlur(px(6)))
     img.putalpha(shadow)
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((sh, sh, sh + w - 1, sh + h - 1), radius=px(CARD_R),
+    d.rounded_rectangle((sh, sh, sh + w - 1, sh + h - 1), radius=radius,
                         fill=c["bg"], outline=c["line"], width=1)
     x0, y = sh + pad, sh + pad
 
-    if card.get("caption"):
+    if card.get("caption") and glass:
+        d.text((x0, y - px(4)), card["caption"], font=f_sub, fill=c["tx3"])
+        y += cap_h
+    elif card.get("caption"):
         text = card["caption"].upper()
         cx = x0 + px(2)
         for ch in text:                       # letter-spaced by hand: PIL has no tracking
@@ -264,21 +283,27 @@ def _render(card: dict, light: bool, k: float | None = None):
     else:
         d.text((tx, y + head_h // 2), title, font=f_title, fill=c["tx"], anchor="lm")
 
-    # the lamps: one per five percent, the same count the volume says
+    # the lamps: one per five percent, the same count the volume says; on glass
+    # one plain line
     y = sh + pad + lamps_top
     lamp_w = (w - 2 * pad - (LAMPS - 1) * px(LAMP_GAP)) / LAMPS
     lit = 0 if card.get("muted") or pct is None else (max(1, round(pct / 5)) if pct > 0 else 0)
-    for i in range(LAMPS):
+    if glass and pct is not None:
+        d.rounded_rectangle((x0, y, right, y + px(4)), radius=px(2), fill=c["off"])
+        if lit:
+            d.rounded_rectangle((x0, y, x0 + max(px(4), (w - 2 * pad) * pct / 100), y + px(4)),
+                                radius=px(2), fill=c["acc"])
+    for i in range(0 if glass else LAMPS):
         lx = x0 + i * (lamp_w + px(LAMP_GAP))
         d.rounded_rectangle((lx, y, lx + lamp_w, y + px(LAMP_H)), radius=px(1.5),
-                            fill=ORANGE if i < lit else c["off"])
+                            fill=c["acc"] if i < lit else c["off"])
 
     if track:
         y += px(LAMP_H) + px(12)
         bars = ((6, 0), (10, 1), (4, 2), (8, 3))
         for bh, i in bars:
             bx = x0 + i * px(3.5)
-            d.rounded_rectangle((bx, y + px(12) - px(bh), bx + px(2), y + px(12)), radius=px(1), fill=ORANGE)
+            d.rounded_rectangle((bx, y + px(12) - px(bh), bx + px(2), y + px(12)), radius=px(1), fill=c["acc"])
         tx = x0 + px(20)
         name, artist = track
         name = _fit(name, f_track_b, w - 2 * pad - px(20), d)

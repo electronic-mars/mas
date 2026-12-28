@@ -158,16 +158,6 @@ def to_front(hwnd: int) -> bool:
         user32.AttachThreadInput(ours, theirs, False)
 
 
-def place_at_tray(hwnd: int, margin: int = 12) -> bool:
-    """Move the window to the corner where the user's tray is."""
-    rc = wintypes.RECT()
-    if not user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rc)):
-        return False
-    x, y = anchor(rc.right - rc.left, rc.bottom - rc.top, margin)
-    return bool(user32.SetWindowPos(wintypes.HWND(hwnd), None, x, y, 0, 0,
-                                    0x0001 | 0x0004))   # SWP_NOSIZE | SWP_NOZORDER
-
-
 def resize_at_tray(hwnd: int, width: int, height: int, margin: int = 12) -> bool:
     """A new size and a new corner in a single move.
 
