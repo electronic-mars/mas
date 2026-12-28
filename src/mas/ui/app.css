@@ -100,8 +100,9 @@ html.mini #btn-mini .to-full{display:block}
 .tabs{display:flex;gap:2px;margin:10px 12px 0;padding:3px;background:var(--sunk);
   border-radius:11px;flex:none;box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
 /* Equal tabs, until a label needs more: then its tab grows, and the side padding
-   keeps the word off the outline. Six pixels a side is the most that still fits
-   the longest set of labels, the Spanish one. */
+   keeps the word off the outline. Five pixels a side: the longest set of labels,
+   the Spanish one, would still fit with six, and the sixth is left as slack for
+   a wider font. */
 .tab{flex:1;padding:7px 5px 6px;white-space:nowrap;border-radius:8px;border:0;background:none;cursor:pointer;
   color:var(--tx-3);display:flex;flex-direction:column;align-items:center;gap:4px;
   font-size:10px;text-transform:uppercase;letter-spacing:.12em;font-weight:500;font-family:inherit}

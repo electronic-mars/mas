@@ -52,7 +52,7 @@ One section per release, newest first. Version numbers follow
   system sounds;
 - long tab names keep clear of the tab's outline. "Einstellungen",
   "Inställningar" and "Налаштування" ran into it; such a tab is now a little
-  wider than the others;
+  wider than the others. "Про програму" is back on one line;
 - the hints on the knob, the player keys and the two window buttons follow the
   chosen language, on the screen and in a screen reader. They were in English
   everywhere;
