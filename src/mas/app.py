@@ -1101,7 +1101,11 @@ class App:
             self.meter.set_idle(False)
             hwnd = self.own_hwnd()
             if hwnd:
-                screen.place_at_tray(hwnd)   # the corner where the tray is
+                # The corner where the tray is, and the size along with it:
+                # pywebview sizes the window before taking its frame off, so
+                # it comes to us smaller by exactly that frame.
+                screen.resize_at_tray(hwnd, FULL_SIZE[0],
+                                      self._mini_height if self._mini else self._full_height)
                 screen.to_front(hwnd)        # and in front of what is already open
             self.refresh_title()
             _log.info("window shown, tab %s", tab)

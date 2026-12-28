@@ -30,6 +30,8 @@ One section per release, newest first. Version numbers follow
 - a key pressed on a closed list in the settings opens it. It used to choose the
   next line, or the one starting with that letter, and to save it at once: enough
   to look at the list, close it and press Down for another device to be chosen;
+- the window opens at its full size. It used to come up smaller by the frame
+  Windows gives a window, and grew after a trip to the mini view and back;
 - the log names the device chosen for automatic switching, says why a headset is
   not followed, and begins with the version of the program and the build of
   Windows. Two states of an audio output, "not present" and "not plugged in", had
