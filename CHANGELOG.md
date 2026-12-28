@@ -23,7 +23,21 @@ One section per release, newest first. Version numbers follow
 - the log names the device chosen for automatic switching, says why a headset is
   not followed, and begins with the version of the program and the build of
   Windows. Two states of an audio output, "not present" and "not plugged in", had
-  their names swapped in it.
+  their names swapped in it;
+- a device chosen in Windows itself counts as chosen. Moved off the headset
+  there, the sound stays where it was put when the headset is switched off;
+  moved onto the headset there, it goes back to the device it came from. Only
+  switches made in the program used to be remembered;
+- a microphone switched off stays off when the headset brings its own: the
+  person used to be heard. On the way back the program switches on only a
+  microphone it had switched off itself;
+- the microphone chosen by hand comes back with the speakers even when the
+  speakers' sound card has a microphone socket of its own. The socket used to
+  be taken for a headset's microphone and chosen instead;
+- "next" on the last track no longer turns the player over to the media key for
+  the rest of the session, where the following pause could reach another player;
+- a program that has just been closed is no longer shown in the mixer as the
+  system sounds.
 
 ## 1.2.0
 

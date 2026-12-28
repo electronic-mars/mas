@@ -165,6 +165,17 @@ check("two free ones — we do not guess", devices.standalone_microphone(), None
 world([("out-rt", "Speakers (Realtek(R) Audio)", True)])
 check("no microphones at all", devices.standalone_microphone(), None)
 
+# The speakers and a microphone socket on one sound card share the name in
+# brackets. The socket is no headset's: the microphone chosen by hand stays.
+SPK_MIC = devices.Device(id="mic-jack", name="Microphone (Realtek(R) Audio)", is_output=False, active=True)
+SPK = devices.Device(id="out-rt", name="Speakers (Realtek(R) Audio)", is_output=True, active=True,
+                     own_speakers=True)
+USB_MIC = devices.Device(id="mic-usb", name="Microphone (Blue Yeti)", is_output=False, active=True)
+devices.list_devices = lambda only_active=True, **kw: [SPK, SPK_MIC, USB_MIC]
+check("the computer's speakers have no headset microphone", devices.microphone_of("out-rt"), None)
+check("and the socket beside them is not a headset's", devices.tied_microphones(), set())
+check("the free microphone is still the one off that card", devices.standalone_microphone(), "mic-usb")
+
 check("bracket parsing", devices._owner("Headphones (Powerbeats Pro)"), "Powerbeats Pro")
 check("nested brackets do not throw it off", devices._owner("Speakers (Realtek(R) Audio)"),
       "Realtek(R) Audio")
@@ -291,6 +302,56 @@ fake_world([A, B], HP)
 app._devices_changed({HP}, set())
 check("the sound is already there — no extra switch", app.moved, [])
 check("but we are the ones holding them", app._auto_held, True)
+
+# Switches made in Windows itself, past the program. The headset took the sound,
+# the person moved it to the monitor in the Windows settings and switched the
+# headset off: the sound was pulled off the monitor.
+_real_is_active = devices.is_active
+app = auto_app(HP)
+fake_world([A, B, HP], A)
+app._dongle_changed(True)
+fake_world([A, B, HP], B)                    # in Windows, and nobody told us
+app._dongle_changed(False)
+check("moved off the headset in Windows: the sound stays there", app.moved, [HP])
+
+# The other way round: chosen in Windows, the headset kept the sound for good.
+app = auto_app(HP)
+fake_world([A, B, HP], B)
+devices.is_active = lambda i: True
+app._default_changed(B)                      # playing before the headset
+fake_world([A, B, HP], HP)
+app._dongle_on = True
+app._dongle_changed(False)
+check("chosen in Windows, the headset gives the sound back to where it was", app.moved, [B])
+
+# The same with a headset whose endpoint goes away.
+app = auto_app(HP)
+fake_world([A, B, HP], A)
+app._devices_changed({HP}, set())
+fake_world([A, B, HP], B)
+app._default_changed(B)                      # to the monitor, in Windows
+app._devices_changed(set(), {HP})
+check("moved off in Windows, then unplugged: none of our business", app.moved, [HP])
+
+app = auto_app(HP)
+fake_world([A, B, HP], B)
+app._default_changed(B)
+fake_world([A, B, HP], HP)
+app._default_changed(HP)                     # onto the headset, in Windows
+fake_world([A, B], A)
+devices.is_active = lambda i: i != HP        # unplugged: Windows moves the sound
+app._default_changed(A)                      # itself, and we hear of that first
+app._devices_changed(set(), {HP})
+check("unplugged: the sound goes back to where it was, not where Windows put it",
+      app.moved, [B])
+devices.is_active = _real_is_active
+
+# The program started on the speakers: that is where the sound goes back to.
+app = auto_app(HP)
+fake_world([A, B, HP], B)
+app.device_name = lambda i: i
+app.sync_auto_device()
+check("the device playing at the start is the way back", (app._auto_held, app._auto_prev), (False, B))
 
 # The setting is off — nothing happens at all.
 app = auto_app("")
@@ -629,6 +690,45 @@ p, taps = do_play([lonely], lonely, "")
 check("without a nomination the key is still pressed", taps, ["play"])
 check("and the player is remembered as key-only", "Chrome" in p._keys_only, True)
 
+
+# "Next" on the last track is refused, and that used to be taken for a player
+# that ignores commands: the pause after it went out as a blind key press, to
+# whichever player Windows calls current.
+def do_skip(sessions, current, action="next"):
+    p = Players()
+    p._mgr = Mgr(sessions, current)
+    p.dead_said = []
+    p._on_dead = p.dead_said.append
+    taps = []
+    real_tap, players_mod.media.tap = players_mod.media.tap, taps.append
+    try:
+        p._do(action)
+        skipped = list(taps)
+        p._do("play")
+    finally:
+        players_mod.media.tap = real_tap
+    return p, skipped, taps
+
+
+class LastTrack(Cmd):
+    def _refused(self):
+        async def done():
+            return False
+        return done()
+
+    try_skip_next_async = try_skip_previous_async = _refused
+
+
+for _way in ("next", "prev"):
+    album, browser = LastTrack("Spotify", PLAYING), Cmd("Opera", PAUSED)
+    p, skipped, taps = do_skip([album, browser], browser, _way)
+    check(f"a refused {_way} is not passed on to another player", skipped, [])
+    check("and the player is not blamed for it", (p._keys_only, p.dead_said), (set(), []))
+    check("the pause after it still reaches the player", (album.paused, taps), (True, []))
+album = LastTrack("Spotify", PLAYING)
+p, skipped, taps = do_skip([album], album)
+check("where the key can only reach the same player, it is tried", skipped, ["next"])
+
 print("The languages")
 
 import json  # noqa: E402
@@ -714,6 +814,7 @@ def mic_app(result):
     app.said, app.announced = [], []
     app.tray = type("T", (), {"notify": lambda s, text: app.said.append(text)})()
     app.switcher = type("S", (), {"switch_to": staticmethod(lambda i: result)})()
+    app.meter = type("M", (), {"wake": lambda s: None})()
     app.announce = app.announced.append
     return app
 
@@ -1694,6 +1795,48 @@ _m._vol = _Endpoint(muted=True)
 _m._carry_mute("spk")
 check("already in the same state: no call", _m._vol.mute_calls, 0)
 
+# The microphone switched off, then the headset with one of its own: Windows
+# keeps the state per microphone, and the person was heard.
+print("\nThe microphone switched off stays off on the next one")
+from mas.core import meter as _meter_of_app  # noqa: E402
+
+_real_open = _meter_of_app._open
+
+
+def _mics(**muted):
+    """A meter and its microphones; bind(id) makes one the default."""
+    m = Meter()
+    ends = {i: _Endpoint(muted=v) for i, v in muted.items()}
+
+    def bind(i):
+        _meter_of_app._open = lambda output: (ends[i], ends[i])
+        try:
+            m._bind_mic(i)
+        finally:
+            _meter_of_app._open = _real_open
+    return m, ends, bind
+
+
+_m, _e, _bind = _mics(array=True, headset=False)
+_bind("array")
+check("at the start nothing is touched", _e["array"].mute_calls, 0)
+_bind("headset")
+check("off on the laptop: the headset's comes up off", _e["headset"].muted, True)
+_e["array"].muted = False
+_m._last_mic, _m._mic_vol, _m._mic_id = ("array", False), None, None
+_bind("headset")
+check("on again: what was switched off here is opened here", _e["headset"].muted, False)
+_m, _e, _bind = _mics(array=False, headset=True)
+_bind("array")
+_bind("headset")
+check("a microphone somebody else switched off is never opened", _e["headset"].muted, True)
+_m, _e, _bind = _mics(array=True)
+_bind("array")
+_m._last_mic, _m._mic_vol, _m._mic_id = ("array", True), None, None
+_e["array"].muted = False                   # the meter fell off it, the person
+_bind("array")                              # switched it on, the meter came back
+check("the same microphone again: nothing touched", _e["array"].mute_calls, 0)
+
 # A device half-way through arriving can make the device list fail to read.
 # The change must have been reported by then: the failure resets the watch, and
 # whatever was not reported before it is lost for good — a headset plugged in
@@ -1889,6 +2032,32 @@ check("an output keeps to the setting about the calls", _moved, [(devices.OUTPUT
 for _n, _v in _saved.items():
     setattr(devices, _n, _v)
 
+# The whole way there and back, with the speakers and a socket on one card.
+HS = devices.Device(id=devices.OUTPUT_PREFIX + "hs", name="Headset Earphone (Cloud Chat)", is_output=True, active=True)
+HS_MIC = devices.Device(id="mic-hs", name="Microphone (Cloud Chat)", is_output=False, active=True)
+devices.list_devices = lambda only_active=True: [SPK, HS, SPK_MIC, USB_MIC, HS_MIC]
+_now = ["mic-usb"]
+devices.default_id = lambda is_output=True, max_age=None: None if is_output else _now[0]
+devices.calls_default_id = lambda is_output=False: _now[0]
+devices.set_default = lambda i, include_communications=True: _now.__setitem__(0, i) or True
+
+
+def _there_and_back(start):
+    a = App.__new__(App)
+    a.cfg, a._mic_base = FakeConfig(mic_base=""), None
+    _now[0] = start
+    a._follow_microphone(HS.id)
+    there = _now[0]
+    a._follow_microphone(SPK.id)
+    return there, _now[0]
+
+
+check("the USB microphone comes back with the speakers", _there_and_back("mic-usb"), ("mic-hs", "mic-usb"))
+check("so does the socket, when that is the one in use", _there_and_back("mic-jack"), ("mic-hs", "mic-jack"))
+check("nothing known yet: the one beside the speakers", _there_and_back("mic-hs"), ("mic-hs", "mic-jack"))
+for _n, _v in _saved.items():
+    setattr(devices, _n, _v)
+
 # The wheel over the tray icon turns the volume: two per cent a notch from where
 # it is, as in Windows; a fine-grained wheel's part-notches add up; switched off
 # in the settings, it does nothing. Nothing comes up on a mere pass any more.
@@ -2034,6 +2203,14 @@ _mixer.appicons.ensure = lambda exe: "icon.png" if exe else None
 _rows = {s.key: s.icon for s in _mixer.list_sessions()}
 check("the elevated one is listed, with a letter for an icon", _rows,
       {"game.exe": None, "chrome.exe": "icon.png"})
+
+# A program just closed leaves its session behind for a while. It has no process
+# to name, and so it stood in for Windows' own sounds.
+_gone, _windows = _Sess("x", None), _Sess("x", None)
+_gone.Process, _gone.ProcessId = None, 4242
+_windows.Process, _windows.ProcessId = None, 0
+check("a closed program is not the system sounds", _mixer._session_name(_gone), None)
+check("Windows' own sounds still are", _mixer._session_name(_windows), _mixer.SYSTEM_SOUNDS)
 _mixer._sessions, _mixer.appicons.ensure = _saved_mx
 
 # With every output disabled the meter used to rebind on every tick, and each

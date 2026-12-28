@@ -92,6 +92,10 @@ class Meter(threading.Thread):
         self._mic_vol = None
         self._mic_meter = None
         self._mic_id: str | None = None
+        # The microphone last measured and whether it was off, and those that
+        # were switched off here rather than by the person (_carry_mic_mute).
+        self._last_mic: tuple[str, bool] | None = None
+        self._mics_we_muted: set[str] = set()
         self._presence = None
         self._present: set[str] | None = None
 
@@ -181,11 +185,38 @@ class Meter(threading.Thread):
     def _bind_mic(self, mic_id: str | None) -> None:
         if mic_id == self._mic_id and (self._mic_vol is not None or mic_id is None):
             return
+        if self._mic_vol is not None:
+            # Asked at the last moment, as with the output in _bind.
+            try:
+                self._last_mic = (self._mic_id, bool(self._mic_vol.GetMute()))
+            except Exception:
+                pass
         self._mic_vol = self._mic_meter = None
         self._mic_id = mic_id
         if mic_id is None:
             return                      # no microphone at all: nothing to show
         self._mic_vol, self._mic_meter = _open(output=False)
+        self._carry_mic_mute(mic_id)
+
+    def _carry_mic_mute(self, mic_id: str) -> None:
+        """A person who switched the microphone off is off, whichever one is in
+        use: the headset brought its own, switched on, and they were heard.
+
+        Unlike the sound, the way back opens only what was closed here. A
+        microphone somebody else switched off is never switched on for them.
+        """
+        last = self._last_mic
+        if not last or last[0] == mic_id:
+            return
+        muted = bool(self._mic_vol.GetMute())
+        if last[1] and not muted:
+            self._mic_vol.SetMute(True, None)
+            self._mics_we_muted.add(mic_id)
+            _log.info("the microphone was off and stays off on the new one")
+        elif not last[1] and muted and mic_id in self._mics_we_muted:
+            self._mic_vol.SetMute(False, None)
+            self._mics_we_muted.discard(mic_id)
+            _log.info("the microphone is on again: it was switched off here")
 
     def set_idle(self, idle: bool) -> None:
         """The window is hidden — nobody sees the level, we poll five times less
@@ -380,6 +411,10 @@ class Meter(threading.Thread):
                     except Exception:
                         self._mic_vol = self._mic_meter = self._mic_id = None
                         mic = (0.0, False)
+                    else:
+                        self._last_mic = (self._mic_id, mic[1])
+                        if not mic[1]:
+                            self._mics_we_muted.discard(self._mic_id)
                     with self._lock:
                         self._snap.update(mic_peak=mic[0], mic_muted=mic[1])
                 try:

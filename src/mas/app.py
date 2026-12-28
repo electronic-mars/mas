@@ -518,6 +518,7 @@ class App:
             return
         self.meter.wake()   # the sound off or on goes with it, at once
         self._follow_microphone(device_id)
+        self.meter.wake()   # and so does the microphone switched off
         self.announce(dev, tray_done=True)
 
     def go_microphone(self, device_id: str) -> None:
@@ -540,6 +541,7 @@ class App:
                 self.tray.notify(strings.t("msg_mic_failed"))
             self.push_state()
             return
+        self.meter.wake()   # a microphone switched off stays off, at once
         self.announce(dev)
 
     def _follow_microphone(self, output_id: str) -> None:
@@ -559,16 +561,19 @@ class App:
             _log.info("the microphone stays where it is: picked by hand")
             return
         try:
+            # On the way to a headset as well: that is the last moment the
+            # microphone chosen without one can be seen.
+            cur = devices.default_id(is_output=False, max_age=0.0)
+            if cur and cur not in devices.tied_microphones():
+                self.set_base_mic(cur)   # belongs to no headset — so it is the base
             mic = devices.microphone_of(output_id)
             if mic is not None:
                 self._put_microphone(mic.id, "the headset's own")
                 return
-            cur = devices.default_id(is_output=False, max_age=0.0)
-            if cur and cur not in devices.tied_microphones():
-                self.set_base_mic(cur)   # belongs to no headset — so it is the base
             base = self._mic_base
             if not (base and any(d.id == base for d in devices.list_devices(only_active=True))):
-                base = devices.standalone_microphone()
+                near = devices.same_card_microphone(output_id)
+                base = near.id if near else devices.standalone_microphone()
             if base:
                 self._put_microphone(base, "the base one")
             else:
@@ -631,8 +636,9 @@ class App:
             # ever switches, and an id does not show that this is what happened.
             _log.info("automatic switching follows %s",
                       self.device_name(auto) or f"{auto[-13:]}, which is not in the system")
-        self._auto_held = bool(auto) and devices.default_id(is_output=True, max_age=0.0) == auto
-        self._auto_prev = None
+        current = devices.default_id(is_output=True, max_age=0.0)
+        self._auto_held = bool(auto) and current == auto
+        self._auto_prev = None if self._auto_held else current
         self.sync_dongle()
 
     def dongle_ids(self) -> tuple[int, int] | None:
@@ -705,8 +711,18 @@ class App:
             return
         if on:
             self._dispatch(self._grab_auto, auto)
-        elif self._auto_held:
-            self._dispatch(self._release_auto, auto)
+        else:
+            self._dispatch(self._headset_off, auto)
+
+    def _headset_off(self, auto: str) -> None:
+        """The headset was switched off, its receiver still in the machine. The
+        sound comes back only if it is on the headset now, however it got there:
+        the person can also choose a device in Windows itself, and what we
+        remember of our own switches knows nothing about that."""
+        if devices.default_id(is_output=True, max_age=0.0) == auto:
+            self._release_auto(auto)
+        else:
+            self._auto_held = False
 
     def _devices_changed(self, added: set, removed: set) -> None:
         """Called from the meter thread: the set of endpoints has changed."""
@@ -727,6 +743,23 @@ class App:
         """The default device changed — no matter who changed it."""
         self.refresh_tray()
         self.push_state()
+        auto = self.cfg.get("auto_device")
+        if auto:
+            self._dispatch(self._note_default, auto)
+
+    def _note_default(self, auto: str) -> None:
+        """Keep up with switches made outside the program, in Windows itself:
+        whether the sound is on the priority device, and where it was before."""
+        current = devices.default_id(is_output=True, max_age=0.0)
+        if not current:
+            return
+        if current == auto:
+            self._auto_held = True
+        elif not self._auto_held or devices.is_active(auto):
+            self._auto_held = False
+            self._auto_prev = current
+        # Otherwise the priority device has gone and Windows moved the sound
+        # itself. That is no choice of the person's: _release_auto is on its way.
 
     def _dispatch(self, job, auto: str) -> None:
         self._jobs.put((job, auto))
