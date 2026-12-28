@@ -3,7 +3,7 @@
 One section per release, newest first. Version numbers follow
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 1.3.1
 
 - Glass: every section stands on a plate of its own, under its icon on a coloured
   tile, and the chosen tab or option is a white pill. The settings used to read as
