@@ -764,6 +764,29 @@ over = [(c, k, len(d["strings"][k])) for c, d in docs.items()
         for k in TIGHT if len(d["strings"][k]) > TIGHT[k]]
 check("nothing overflows a tab or a button", over, [])
 
+# A tooltip written into the page itself stays English in every language, and
+# only a screen reader or a resting pointer ever finds out.
+import re
+page = (LOCALES.parent / "index.html").read_text(encoding="utf-8")
+check("no tooltip or spoken label is written into the page",
+      re.findall(r'\s(?:title|aria-label)="[^"]*"', page), [])
+check("every text the page asks for exists",
+      set(re.findall(r'data-(?:t|tip|label)="([^"]*)"', page)) - set(english), set())
+
+# The order of the list is arranged by hand; filling in a translation must not
+# sort it again.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import translate_locales
+with tempfile.TemporaryDirectory() as d:
+    translate_locales.LOCALES = Path(d)
+    for code in ("aa", "en", "th", "uk"):
+        (Path(d) / f"{code}.json").write_text(json.dumps({"code": code, "name": code}), encoding="utf-8")
+    (Path(d) / "index.json").write_text(json.dumps([{"code": c} for c in ("en", "uk", "th")]), encoding="utf-8")
+    translate_locales.rebuild_index()
+    check("the language list keeps its order, a new one goes last",
+          [i["code"] for i in json.loads((Path(d) / "index.json").read_text(encoding="utf-8"))],
+          ["en", "uk", "th", "aa"])
+
 print(f"  {len(docs)} languages, {len(english)} strings each")
 
 print("No placeholders left in the About tab")

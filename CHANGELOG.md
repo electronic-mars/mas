@@ -49,7 +49,15 @@ One section per release, newest first. Version numbers follow
 - "next" on the last track no longer turns the player over to the media key for
   the rest of the session, where the following pause could reach another player;
 - a program that has just been closed is no longer shown in the mixer as the
-  system sounds.
+  system sounds;
+- long tab names keep clear of the tab's outline. "Einstellungen",
+  "Inställningar" and "Налаштування" ran into it; such a tab is now a little
+  wider than the others;
+- the hints on the knob, the player keys and the two window buttons follow the
+  chosen language, on the screen and in a screen reader. They were in English
+  everywhere;
+- Thai, Chinese, Japanese and Korean headings and buttons are set without the
+  wide spacing between letters, which is meant for capitals.
 
 ## 1.2.0
 

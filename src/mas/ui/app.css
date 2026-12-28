@@ -99,7 +99,10 @@ html.mini #btn-mini .to-full{display:block}
 /* ---------- tabs ---------- */
 .tabs{display:flex;gap:2px;margin:10px 12px 0;padding:3px;background:var(--sunk);
   border-radius:11px;flex:none;box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
-.tab{flex:1;padding:7px 0 6px;border-radius:8px;border:0;background:none;cursor:pointer;
+/* Equal tabs, until a label needs more: then its tab grows, and the side padding
+   keeps the word off the outline. Six pixels a side is the most that still fits
+   the longest set of labels, the Spanish one. */
+.tab{flex:1;padding:7px 5px 6px;white-space:nowrap;border-radius:8px;border:0;background:none;cursor:pointer;
   color:var(--tx-3);display:flex;flex-direction:column;align-items:center;gap:4px;
   font-size:10px;text-transform:uppercase;letter-spacing:.12em;font-weight:500;font-family:inherit}
 .tab svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -601,3 +604,9 @@ optgroup{background:var(--panel-hi);color:var(--tx-3);font-style:normal;font-siz
 .btn .secico{width:21px;height:21px;opacity:1}
 /* Icon for the collapsible list of microphones. */
 .fold .secico{width:16px;height:16px;margin-right:1px}
+
+/* Spacing between letters suits capitals. Thai sets its words solid, and in
+   Chinese, Japanese and Korean it loosens the word instead of dressing it.
+   The product name and the device names are left alone: those are Latin. */
+:root:is(:lang(th),:lang(zh),:lang(ja),:lang(ko))
+  :is(.micro,.tab,.seg:not(.key),.btn,.welcome h2,.wiz .step,.intro .sect .cnt){letter-spacing:0}
