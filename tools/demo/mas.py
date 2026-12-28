@@ -91,17 +91,17 @@ def open_window(data: Path) -> int:
 
 # --- the clips -----------------------------------------------------------------
 # Points in the full window (440 x 772 at 125 %), measured on this machine.
-DEVICES, MIXER, SETTINGS = (80, 110), (204, 110), (327, 110)
+DEVICES, MIXER, SETTINGS = (83, 110), (211, 110), (339, 110)
 HEADPHONES_ROW = (250, 538)
 PARK = (300, 30)                          # on the title: rows that come and go stay clear of it
 KNOB = (121, 267)                         # the knob's centre
-MUSIC, GAME = (181, 377), (181, 540)      # slider thumbs at 21
-SLIDER_END = 506                          # past 100 on every slider
+MUSIC, GAME = (184, 377), (184, 541)      # slider thumbs at 21
+SLIDER_END = 524                          # past 100 on every slider
 LIST = (266, 600)
-MATCH, DARK, LIGHT = (108, 660), (264, 660), (422, 660)    # with the settings scrolled to the end
-COMPACT = (481, 33)
+MATCH, DARK, LIGHT = (113, 706), (275, 706), (438, 706)    # with the settings scrolled to the end
+COMPACT = (483, 34)
 # In the compact window (440 x 234 at 125 %).
-MINI_KNOB, MUTE = (120, 172), (480, 239)
+MINI_KNOB, MUTE = (121, 174), (481, 240)
 
 
 def angle_point(c: Clip, centre: tuple[int, int], degrees: float, radius: float = 40) -> tuple[int, int]:

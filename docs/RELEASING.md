@@ -40,13 +40,12 @@ reproduce it and you cannot prove what went into it.
    git tag v1.0.0
    git push origin main --tags
    ```
-6. **Watch the run** in Actions. It builds the executable, builds the installer,
-   runs the tests again on a clean machine, and opens a **draft** release with
-   both files and `SHA256SUMS.txt`.
-7. **Check the draft before publishing it.** Download the installer, install it
-   on this machine, run it once, uninstall it. Ten minutes that catch the kind of
-   thing no test can.
-8. **Publish the release.**
+6. **Watch the run** in Actions. It runs the tests again on a clean machine,
+   builds the executable and the installer, signs them and **publishes the
+   release at once**: there is no draft to stop at. To rehearse, start the
+   workflow by hand first: a dry run builds everything and publishes nothing.
+7. **Check what was published.** Install it over the previous version, run it
+   once. It catches the kind of thing no test can.
 
 ## Right after publishing
 

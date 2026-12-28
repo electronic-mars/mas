@@ -3,7 +3,7 @@
 One section per release, newest first. Version numbers follow
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 1.3.0
 
 - a new look, and a choice of three under Settings, Appearance, Style. Standard
   is the same instrument in teal instead of orange. Glass is an ordinary Windows
