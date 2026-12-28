@@ -121,7 +121,7 @@ def _set_default(device_id: str, include_communications: bool = True) -> bool:
 
 class _Presence:
     def read(self) -> dict[str, int]:
-        return {i: 1 if present(i) else 4 for i in NAMES}     # active / not plugged in
+        return {i: 1 if present(i) else 4 for i in NAMES}     # active / not present
 
     def close(self) -> None:
         pass

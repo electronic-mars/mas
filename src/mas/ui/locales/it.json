@@ -62,6 +62,7 @@
     "auto_none": "Non selezionato",
     "auto_here": "Collegato ora",
     "auto_away": "Non collegato ora",
+    "auto_speakers": "Sembrano altoparlanti. Finché restano collegati, l'audio non cambierà da solo. Selezioni qui le cuffie",
     "mic_follow": "Con le cuffie",
     "dongle": "Controlla il ricevitore USB",
     "diag": "Diagnostica",

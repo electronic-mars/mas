@@ -62,6 +62,7 @@
     "auto_none": "Tidak dipilih",
     "auto_here": "Terhubung sekarang",
     "auto_away": "Tidak terhubung sekarang",
+    "auto_speakers": "Sepertinya ini speaker. Selama tetap terhubung, suara tidak akan berpindah sendiri. Pilih headphone Anda di sini",
     "mic_follow": "Ikut headphone",
     "dongle": "Pantau penerima USB",
     "diag": "Diagnostik",

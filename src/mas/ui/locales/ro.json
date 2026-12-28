@@ -62,6 +62,7 @@
     "auto_none": "Neselectat",
     "auto_here": "Conectat acum",
     "auto_away": "Neconectat acum",
+    "auto_speakers": "Se pare că sunt difuzoare. Cât timp rămân conectate, sunetul nu va trece singur. Alegeți aici căștile dvs.",
     "mic_follow": "Odată cu căștile",
     "dongle": "Urmărire prin receptorul USB",
     "diag": "Diagnosticare",

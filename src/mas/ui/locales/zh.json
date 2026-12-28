@@ -62,6 +62,7 @@
     "auto_none": "未选择",
     "auto_here": "当前已连接",
     "auto_away": "当前未连接",
+    "auto_speakers": "这似乎是扬声器。只要它保持连接，声音就不会自动切换。请在这里选择耳机",
     "mic_follow": "随耳机切换",
     "dongle": "通过 USB 接收器监视",
     "diag": "诊断",

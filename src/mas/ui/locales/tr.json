@@ -62,6 +62,7 @@
     "auto_none": "Seçili değil",
     "auto_here": "Şu an bağlı",
     "auto_away": "Şu an yok",
+    "auto_speakers": "Bu hoparlöre benziyor. Bağlı kaldığı sürece ses kendiliğinden geçmez. Burada kulaklığınızı seçin",
     "mic_follow": "Kulaklıkla birlikte",
     "dongle": "USB alıcısını izleyin",
     "diag": "Tanılama",

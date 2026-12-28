@@ -62,6 +62,7 @@
     "auto_none": "Não selecionado",
     "auto_here": "Conectado agora",
     "auto_away": "Não conectado agora",
+    "auto_speakers": "Parecem ser alto-falantes. Enquanto estiverem conectados, o som não mudará sozinho. Escolha aqui os seus fones de ouvido.",
     "mic_follow": "Com os auscultadores",
     "dongle": "Observar o receptor USB",
     "diag": "Diagnóstico",

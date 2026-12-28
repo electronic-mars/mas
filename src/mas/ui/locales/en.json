@@ -62,6 +62,7 @@
     "auto_none": "Not selected",
     "auto_here": "Connected now",
     "auto_away": "Not connected now",
+    "auto_speakers": "These look like speakers. While they stay connected, the sound will not move by itself. Choose your headphones here",
     "mic_follow": "With the headphones",
     "dongle": "Watch the USB receiver",
     "diag": "Diagnostics",

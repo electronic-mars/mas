@@ -62,6 +62,7 @@
     "auto_none": "Nicht ausgewählt",
     "auto_here": "Jetzt verbunden",
     "auto_away": "Jetzt nicht verbunden",
+    "auto_speakers": "Das sind offenbar Lautsprecher. Solange sie verbunden bleiben, wechselt der Ton nicht von selbst. Wählen Sie hier Ihre Kopfhörer aus.",
     "mic_follow": "Mit den Kopfhörern",
     "dongle": "USB-Empfänger überwachen",
     "diag": "Diagnose",

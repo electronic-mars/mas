@@ -62,6 +62,7 @@
     "auto_none": "Chưa chọn",
     "auto_here": "Đang kết nối",
     "auto_away": "Hiện không kết nối",
+    "auto_speakers": "Có vẻ đây là loa. Khi loa vẫn đang kết nối, âm thanh sẽ không tự chuyển. Hãy chọn tai nghe của bạn ở đây",
     "mic_follow": "Theo tai nghe",
     "dongle": "Theo dõi bộ thu USB",
     "diag": "Chẩn đoán",

@@ -62,6 +62,7 @@
     "auto_none": "Inte vald",
     "auto_here": "Ansluten nu",
     "auto_away": "Inte ansluten nu",
+    "auto_speakers": "Det här verkar vara högtalare. Så länge de är anslutna flyttas ljudet inte av sig självt. Välj dina hörlurar här",
     "mic_follow": "Med hörlurarna",
     "dongle": "Bevaka USB-mottagaren",
     "diag": "Diagnostik",

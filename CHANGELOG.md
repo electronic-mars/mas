@@ -3,6 +3,28 @@
 One section per release, newest first. Version numbers follow
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- a wireless headset on a USB receiver is recognised whichever driver Windows
+  uses for it. Its USB address was read from a field that is filled in only
+  where Intel's audio driver sits in between; with the standard driver the
+  program found nothing, did not follow the headset and did not offer to be
+  taught it;
+- a recognised headset is followed without being asked: "Watch the USB receiver"
+  is on from the start. An "off" saved by an earlier version is replaced once,
+  because it was written for everybody; switched off now, it stays off. A
+  headset that was taught and then switched off by hand stays off as well;
+- choosing the computer's own speakers for automatic switching now shows a hint
+  under the list. They hardly ever come or go, so there was nothing to react to:
+  the setting looked broken, and nothing said why;
+- a key pressed on a closed list in the settings opens it. It used to choose the
+  next line, or the one starting with that letter, and to save it at once: enough
+  to look at the list, close it and press Down for another device to be chosen;
+- the log names the device chosen for automatic switching, says why a headset is
+  not followed, and begins with the version of the program and the build of
+  Windows. Two states of an audio output, "not present" and "not plugged in", had
+  their names swapped in it.
+
 ## 1.2.0
 
 - seven more languages: Swedish, Hungarian, Romanian, Greek, Indonesian,

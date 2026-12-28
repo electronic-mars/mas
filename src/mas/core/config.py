@@ -57,9 +57,15 @@ DEFAULTS: dict[str, Any] = {
     # ever acts on a headset that has a microphone of its own, and it puts the
     # previous one back on the way out.
     "switch_microphone": True,
-    # Watch the headset through its USB dongle. Needed only where the dongle is
-    # always plugged in and Windows does not see the headset being switched on.
-    "watch_dongle": False,
+    # Watch the headset through its USB dongle: the dongle is always plugged in,
+    # and Windows does not see the headset being switched on. On by default, and
+    # it does nothing until the headset chosen above is one with a known dongle.
+    # Off, automatic switching simply did not work for such a headset, and the
+    # reason sat behind a switch nobody knew to look for.
+    "watch_dongle": True,
+    # Goes into every file from the first version where the above is on by
+    # default: "false" beside it is a person's choice. See load().
+    "watch_dongle_on_by_default": True,
     # Dongles this copy of the program worked out for itself, "0951:16EA" -> rule.
     # A shipped model is nobody's to wait for: the wizard watches the headset be
     # switched on and off and writes down what changed, and the headset works
@@ -123,6 +129,15 @@ class Config:
                 dropped.append(f"{k} ({type(v).__name__} where {type(DEFAULTS[k]).__name__} was expected)")
                 continue
             kept[k] = v
+        # Up to 1.2.0 watching was off by default, and save() writes every key, so
+        # "false" was in the file of anybody who had changed any setting at all.
+        # That is not a choice, and the new default takes its place. Except beside
+        # a taught dongle: the wizard switches watching on itself, so only a
+        # person can have switched it off after that.
+        if (kept.get("watch_dongle") is False and "watch_dongle_on_by_default" not in raw
+                and not kept.get("dongle_rules")):
+            del kept["watch_dongle"]
+            dropped.append("watch_dongle (false from 1.2.0 or older, which wrote it for everybody)")
         with self._lock:
             self._data = {**DEFAULTS, **kept}
         if dropped:

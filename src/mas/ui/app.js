@@ -755,6 +755,9 @@ function renderSettings() {
   const autoOptions = `<option value="" ${auto ? '' : 'selected'}>${t('auto_none')}</option>`
     + optGroup(t('auto_here'), known.filter((d) => d.active))
     + optGroup(t('auto_away'), known.filter((d) => !d.active));
+  // The computer's own speakers hardly ever come or go. Chosen here they leave
+  // nothing to react to, and the setting looks broken rather than set wrong.
+  const autoStuck = known.some((d) => d.id === auto && d.active && d.own_speakers);
 
   // The keyboard shortcut and the mouse button are about the same thing: what
   // to switch sound with. That is why they share a section, and the row names
@@ -793,6 +796,7 @@ function renderSettings() {
      ${group([
       stRow(t('auto_device'), t('auto_device_d'),
         `<select id="auto-select">${autoOptions}</select>`, { stack: true }),
+      autoStuck ? `<div class="st"><div class="ds warn">${t('auto_speakers')}</div></div>` : '',
       state.settings.dongle_name
         ? toggle('watch_dongle', t('dongle'), t('dongle_d').replace('%s', state.settings.dongle_name))
         : '',
@@ -1291,6 +1295,17 @@ document.addEventListener('change', (e) => onChange(e).catch(() => {
   // back to what is actually set instead of showing a choice that never took.
   renderAll();
 }));
+
+// A closed list that still has the focus takes arrows and letters for a choice,
+// and a choice here is saved at once: look at what is set, close the list, press
+// Down to scroll the page, and another device is chosen without a sign of it.
+// So a key opens the list, and choosing stays something done on purpose.
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName !== 'SELECT' || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key.length > 1 && !/^(Arrow|Page|Home|End)/.test(e.key)) return;   // Tab, Escape and the like
+  e.preventDefault();
+  e.target.showPicker();
+});
 
 async function onChange(e) {
   if (e.target.id === 'lang-select') {

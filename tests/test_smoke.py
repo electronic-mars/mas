@@ -869,7 +869,7 @@ class FakeDongle:
 def wizard_app():
     """A Wizard wired to fakes: a config, a dongle that is always 1234:5678,
     a resync that only counts, and a device with a name."""
-    cfg = FakeConfig(auto_device="id-hp", dongle_rules={})
+    cfg = FakeConfig(auto_device="id-hp", dongle_rules={}, watch_dongle=False)
     resyncs = []
     wiz = Wizard(cfg, lambda: (0x1234, 0x5678), lambda: resyncs.append(1),
                  lambda device_id: "Cloud Flight S", lambda: None)
@@ -1382,6 +1382,163 @@ check("a headset the dongle says is on does", appearing("on").moved, [HP])
 check("a silent dongle does not block switching for ever",
       appearing("silent").moved, [HP])
 
+# The same headset on another Windows, and nothing happened when it was switched
+# on. The program knows a dongle by the USB address Windows keeps for the audio
+# output, and which field holds it depends on the driver: 39 where Intel's sits
+# in between, 2 with the standard one. Only 39 was read. The values are from a
+# machine that has both kinds; the Bluetooth address is made up.
+print("\nThe dongle is found whichever driver serves the headset")
+import mas.app as _the_app  # noqa: E402
+from pycaw.constants import DEVICE_STATE  # noqa: E402
+from pycaw.pycaw import AudioUtilities as _Pycaw  # noqa: E402
+
+_FIELD = "{B3F8FA53-0004-438E-9003-51A46E139BFC} "
+_INTEL = {_FIELD + "2": r"{1}.INTELAUDIO\CTLR_DEV_7A50&LINKTYPE_06&DEVTYPE_06&VEN_8086&DEV_AE50\0604",
+          _FIELD + "39": r"{1}.USB\VID_0951&PID_16EA&MI_00\6&44D543D&0&0000"}
+_STANDARD = {_FIELD + "2": r"{1}.USB\VID_0951&PID_16EA&MI_02\6&44D543D&0&0002"}
+_UNKNOWN = {_FIELD + "2": r"{1}.USB\VID_1234&PID_5678&MI_00\7&1A2B3C4&0&0000"}
+_BLUETOOTH = {_FIELD + "2": r"{1}.BTHENUM\{0000110B-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&200B"
+                            r"\7&1A2B3C4D&0&AABBCCDDEEFF_C00000000"}
+_SOUND_CARD = {_FIELD + "2": r"{1}.HDAUDIO\FUNC_01&VEN_10DE&DEV_00A4\5&1A2B3C4&0&0001"}
+
+
+def _on_machine(properties, job, device_id=HP):
+    """Run the job on a machine whose only audio output has these properties."""
+    real = _Pycaw.GetAllDevices
+    _Pycaw.GetAllDevices = lambda: [type("D", (), {
+        "id": device_id, "properties": properties, "FriendlyName": "An output", "state": "Active"})()]
+    try:
+        return job()
+    finally:
+        _Pycaw.GetAllDevices = real
+
+
+def _usb_ids(properties):
+    return _on_machine(properties, lambda: devices.usb_ids_of(HP))
+
+
+check("Intel's driver in between", _usb_ids(_INTEL), (0x0951, 0x16EA))
+check("the standard driver", _usb_ids(_STANDARD), (0x0951, 0x16EA))
+check("Bluetooth is not taken for USB", _usb_ids(_BLUETOOTH), None)
+check("nor is a sound card", _usb_ids(_SOUND_CARD), None)
+check("nor an output Windows says nothing about", _usb_ids(None), None)
+
+# On one machine the computer's own speakers had been chosen for automatic
+# switching. They never came or went there, so nothing ever happened, and neither
+# the page nor the log said why. Windows gives the kind of an output as a number
+# (EndpointFormFactor in mmdeviceapi.h), and a USB headset says speakers too.
+print("\nSpeakers that are always there are told from what comes and goes")
+_KIND = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E} 0"
+
+
+def _is_own(path, kind):
+    return _on_machine({**path, _KIND: kind}, devices._read_all, devices.OUTPUT_PREFIX)[0].own_speakers
+
+
+check("speakers on the sound card", _is_own(_SOUND_CARD, 1), True)
+for _what, _path, _kind in (("the headphone socket of the same card", _SOUND_CARD, 3),
+                            ("a screen", _SOUND_CARD, 9),
+                            ("a headset on Intel's driver", _INTEL, 1),
+                            ("a headset on the standard one", _STANDARD, 1),
+                            ("Bluetooth speakers", _BLUETOOTH, 1)):
+    check(f"not {_what}", _is_own(_path, _kind), False)
+
+_real_list = devices.list_devices
+devices.list_devices = lambda only_active=True: [
+    devices.Device(id=A, name="Speakers", is_output=True, active=True, own_speakers=True),
+    devices.Device(id=HP, name="Headset", is_output=True, active=True)]
+check("the page is told which ones they are",
+      [(d["name"], d["own_speakers"]) for d in App.known_outputs()],
+      [("Headset", False), ("Speakers", True)])
+devices.list_devices = _real_list
+check("and has a word for the person who chose them",
+      "own_speakers" in APP_JS and "t('auto_speakers')" in APP_JS, True)
+# Opened to look and closed again, a list keeps the focus, and the next arrow or
+# letter chose the neighbouring device and saved it.
+check("a key opens a closed list instead of choosing in it", "showPicker" in APP_JS, True)
+
+# Not listening used to look the same whatever the reason: an empty log.
+print("\nA recognised dongle is listened to, and the log says why one is not")
+
+
+class _Told(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.text = ""
+
+    def emit(self, record):
+        self.text += record.getMessage() + "\n"
+
+
+class _Listener:
+    def __init__(self, *a, **kw):
+        pass
+
+    def start(self):
+        pass
+
+
+def _following(properties, wizard=False, auto=HP, **settings):
+    """The real _sync_dongle there: is it listening, the name the settings show
+    beside the switch, and what went into the log."""
+    app = App.__new__(App)
+    app.cfg = FakeConfig(auto_device=auto, **settings)
+    app.dongle = None
+    app.wizard = type("W", (), {"running": wizard})()
+    told, real = _Told(), _the_app.Dongle
+    logging.getLogger("mas").addHandler(told)
+    _the_app.Dongle = _Listener
+    try:
+        _on_machine(properties, app._sync_dongle)
+    finally:
+        _the_app.Dongle = real
+        logging.getLogger("mas").removeHandler(told)
+    return app.dongle is not None, app._dongle_name, told.text
+
+
+check("on the standard driver, without being asked",
+      _following(_STANDARD)[:2], (True, "HyperX Cloud Flight S"))
+check("on Intel's as well", _following(_INTEL)[:2], (True, "HyperX Cloud Flight S"))
+check("switched off by the person: not listening, the switch still there",
+      _following(_STANDARD, watch_dongle=False)[:2], (False, "HyperX Cloud Flight S"))
+for _why, _words, _got in (
+        ("switched off", "switched off in the settings", _following(_STANDARD, watch_dongle=False)),
+        ("a model nobody taught", "1234:5678 is not watched", _following(_UNKNOWN)),
+        ("the wizard has it", "the wizard is holding it", _following(_STANDARD, wizard=True)),
+        ("not on USB", "is not on USB", _following(_BLUETOOTH)),
+        ("gone from the system", "is not in the system", _following(_STANDARD, auto="id-gone")),
+        ("nothing chosen", "no device is chosen", _following(_STANDARD, auto=""))):
+    check(f"not listening, {_why}: the log says so", (_got[0], _words in _got[2]), (False, True))
+_said = _following(_BLUETOOTH)[2]
+check("the log names the kind of device, not the address of this one",
+      ("BTHENUM" in _said, "AABBCCDDEEFF" in _said), (True, False))
+
+
+def _choice_in_log(auto):
+    app = App.__new__(App)
+    app.cfg = FakeConfig(auto_device=auto)
+    app.device_name = lambda i: "Speakers (Realtek(R) Audio)" if i == A else ""
+    app.sync_dongle = lambda: None
+    told = _Told()
+    logging.getLogger("mas").addHandler(told)
+    try:
+        app.sync_auto_device()
+    finally:
+        logging.getLogger("mas").removeHandler(told)
+    return told.text
+
+
+check("the log names the device chosen for automatic switching",
+      "Speakers (Realtek(R) Audio)" in _choice_in_log(A), True)
+check("and says when it is no longer in the system",
+      "not in the system" in _choice_in_log("id-gone"), True)
+
+# Two of the four names were swapped, and a log read by them said the headset had
+# been unplugged when it was gone, and the other way round.
+check("the states of an output are named as Windows numbers them", devices.STATE_NAMES,
+      {DEVICE_STATE.ACTIVE.value: "active", DEVICE_STATE.DISABLED.value: "disabled",
+       DEVICE_STATE.NOTPRESENT.value: "not present", DEVICE_STATE.UNPLUGGED.value: "not plugged in"})
+
 # Starting the program while it already runs used to end in silence: the second
 # copy saw the first and left. Without a tray icon that is indistinguishable from
 # a program that will not start. The second copy now asks the first, through the
@@ -1435,6 +1592,35 @@ check("and so does a string", _cfg.get("theme"), "light")
 check("an unknown key is not kept", "made_up_key" in _cfg.all(), False)
 check("every default is one of the four shapes checked",
       all(type(v) in (bool, str, list, dict) for v in _DEF.values()), True)
+_config_path().unlink()
+
+# Listening to the dongle used to be off until switched on, and up to 1.2.0 the
+# first setting anybody changed wrote that "false" down with all the others. Taken
+# for a choice, it would keep the headset unheard after the very update that
+# was to cure it.
+print("\nListening to the dongle is off only where a person switched it off")
+
+
+def _settings_from(**saved):
+    _config_path().write_text(_json.dumps(saved), encoding="utf-8")
+    return Config()
+
+
+check("on from the first run", Config().get("watch_dongle"), True)
+_cfg = _settings_from(theme="light", watch_dongle=False)
+check("'off' written by an older version was nobody's choice", _cfg.get("watch_dongle"), True)
+_cfg.set("theme", "dark")
+check("still on after a save and a restart", Config().get("watch_dongle"), True)
+# An installed 1.2.0 and a newer copy share this file, and the older one goes on
+# looking for the key it knows.
+check("and saved under the key an older copy reads",
+      _json.loads(_config_path().read_text(encoding="utf-8")).get("watch_dongle"), True)
+_cfg.set("watch_dongle", False)
+check("switched off here, it stays off", Config().get("watch_dongle"), False)
+# The wizard switches listening on when it has learned a headset, in every version
+# there has been. "Off" beside a learned headset is therefore somebody's hand.
+check("switched off after teaching in an older version, it stays off",
+      _settings_from(watch_dongle=False, dongle_rules={"1234:5678": {}}).get("watch_dongle"), False)
 _config_path().unlink()
 
 # Turning the knob while the sound is muted used to move the number and nothing

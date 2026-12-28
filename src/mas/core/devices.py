@@ -62,7 +62,7 @@ CLSID_MMDeviceEnumerator = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
 DEVICE_STATE_ACTIVE = 0x1
 DEVICE_STATE_ALL = 0xF
 EDATAFLOW_ALL = 2
-STATE_NAMES = {0x1: "active", 0x2: "disabled", 0x4: "not plugged in", 0x8: "not present"}
+STATE_NAMES = {0x1: "active", 0x2: "disabled", 0x4: "not present", 0x8: "not plugged in"}
 
 
 @dataclass(frozen=True)
@@ -71,6 +71,7 @@ class Device:
     name: str
     is_output: bool
     active: bool
+    own_speakers: bool = False   # of the computer itself, see _own_speakers
 
     @property
     def kind(self) -> str:
@@ -177,7 +178,8 @@ def _read_all() -> list[Device]:
         if not is_output and not d.id.startswith(INPUT_PREFIX):
             continue
         out.append(Device(id=d.id, name=d.FriendlyName or "Device",
-                          is_output=is_output, active=str(d.state).endswith("Active")))
+                          is_output=is_output, active=str(d.state).endswith("Active"),
+                          own_speakers=_own_speakers(d.properties or {})))
     return out
 
 
@@ -348,30 +350,57 @@ def microphone_of(output_id: str) -> Device | None:
     return best
 
 
-# The device path in the system lies in the endpoint property under this key —
-# the vendor and product come from it: "USB\VID_0951&PID_16EA&MI_00\...".
-_PKEY_DEVICE_PATH = "{B3F8FA53-0004-438E-9003-51A46E139BFC} 39"
+# Two endpoint properties holding the path of a device, with the vendor and
+# product in it: "{1}.USB\VID_0951&PID_16EA&MI_00\...". The first is the device
+# the endpoint belongs to: with the standard driver, the USB one itself. Where
+# Intel's Smart Sound sits in between it is Intel's device, and the USB one is
+# in the second, which is empty otherwise. One headset gives either, depending
+# on the Windows it is plugged into, so both have to be read.
+_PKEY_OWNER = "{B3F8FA53-0004-438E-9003-51A46E139BFC} 2"
+_PKEY_BEHIND_OWNER = "{B3F8FA53-0004-438E-9003-51A46E139BFC} 39"
+_PKEY_FORM_FACTOR = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E} 0"
+_SPEAKERS = 1                    # EndpointFormFactor in mmdeviceapi.h
+
+
+def _own_speakers(props: dict) -> bool:
+    """The speaker output of the computer's own sound card, which hardly ever
+    comes or goes.
+
+    Told by the kind of the output and not by its name, which Windows gives in
+    its own language. A headset on USB calls itself speakers as well, and
+    Bluetooth speakers do come and go, so neither counts. Headphones in the
+    line-out of a desktop look just the same and can be followed, so this is
+    good enough for a hint and not for a refusal.
+    """
+    path = f"{props.get(_PKEY_BEHIND_OWNER)} {props.get(_PKEY_OWNER)}"
+    return (props.get(_PKEY_FORM_FACTOR) == _SPEAKERS
+            and not any(bus in path for bus in ("USB", "BTH")))
 
 
 def usb_ids_of(device_id: str) -> tuple[int, int] | None:
     """Vendor and product of the USB device behind an endpoint.
 
-    Returns None if the endpoint is not on USB or Windows did not fill the
-    property in — that happens with Bluetooth, for example.
+    Returns None if the endpoint is not on USB — Bluetooth, for example — or is
+    gone from the system. Which of the two goes into the log: the headset is then
+    not followed, and nothing else would say why.
     """
     import re
-    from pycaw.pycaw import AudioUtilities
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        for d in AudioUtilities.GetAllDevices():
-            if d.id != device_id:
-                continue
-            for k, v in (d.properties or {}).items():
-                if str(k) != _PKEY_DEVICE_PATH or not v:
-                    continue
-                m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", str(v), re.I)
-                if m:
-                    return int(m.group(1), 16), int(m.group(2), 16)
+    for d in _enumerate():
+        if d.id != device_id:
+            continue
+        props = d.properties or {}
+        behind, owner = props.get(_PKEY_BEHIND_OWNER), props.get(_PKEY_OWNER)
+        m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", f"{behind} {owner}", re.I)
+        if m:
+            return int(m.group(1), 16), int(m.group(2), 16)
+        # Without the last part of the path: it tells one unit from another, and
+        # for Bluetooth it is the headset's own address. A log gets attached to
+        # bug reports.
+        behind, owner = (str(p).rpartition("\\")[0] or p for p in (behind, owner))
+        _log.info("no dongle to watch: endpoint %s is not on USB (39: %s, 2: %s)",
+                  device_id[-13:], behind, owner)
+        return None
+    _log.info("no dongle to watch: endpoint %s is not in the system", device_id[-13:])
     return None
 
 

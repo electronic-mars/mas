@@ -62,6 +62,7 @@
     "auto_none": "Niet geselecteerd",
     "auto_here": "Nu verbonden",
     "auto_away": "Nu niet verbonden",
+    "auto_speakers": "Dit lijken luidsprekers. Zolang ze verbonden blijven, schakelt het geluid niet vanzelf om. Kies hier uw koptelefoon",
     "mic_follow": "Met de koptelefoon",
     "dongle": "Via de USB-ontvanger kijken",
     "diag": "Diagnose",

@@ -467,7 +467,8 @@ class App:
                                                   and kept.id != pinned):
                 best[d.name] = d
         ordered = sorted(best.values(), key=lambda d: (not d.active, d.name.lower()))
-        return [{"id": d.id, "name": d.name, "active": d.active} for d in ordered]
+        return [{"id": d.id, "name": d.name, "active": d.active,
+                 "own_speakers": d.own_speakers} for d in ordered]
 
     def current_device(self) -> devices.Device | None:
         cur = devices.default_id(is_output=True)
@@ -625,14 +626,23 @@ class App:
         — otherwise the very first time they are turned off the setting would
         look like it does nothing."""
         auto = self.cfg.get("auto_device")
+        if auto:
+            # By name: with the speakers chosen instead of the headphones nothing
+            # ever switches, and an id does not show that this is what happened.
+            _log.info("automatic switching follows %s",
+                      self.device_name(auto) or f"{auto[-13:]}, which is not in the system")
         self._auto_held = bool(auto) and devices.default_id(is_output=True, max_age=0.0) == auto
         self._auto_prev = None
         self.sync_dongle()
 
     def dongle_ids(self) -> tuple[int, int] | None:
-        """The USB identifiers of the priority device, if it has any."""
+        """The USB identifiers of the priority device, if it has any. If not,
+        the reason is in the log."""
         auto = self.cfg.get("auto_device")
-        return devices.usb_ids_of(auto) if auto else None
+        if not auto:
+            _log.info("no dongle to watch: no device is chosen for automatic switching")
+            return None
+        return devices.usb_ids_of(auto)
 
     def dongle_rule(self, ids: tuple[int, int]) -> dict | None:
         """A shipped model first, then whatever this copy worked out itself."""
@@ -666,10 +676,16 @@ class App:
         self._dongle_usb = f"{ids[0]:04X}:{ids[1]:04X}"
         rule = self.dongle_rule(ids)
         if rule is None:
+            _log.info("dongle %s is not watched: the program does not know this model "
+                      "and has not been taught it", self._dongle_usb)
             return                            # unknown: the wizard is offered instead
         self._dongle_name = rule["name"]      # the interface will show a toggle
-        if self.wizard.running or not self.cfg.get("watch_dongle"):
-            return                            # the wizard is holding the dongle
+        if self.wizard.running:
+            _log.info("dongle %s is not watched: the wizard is holding it", self._dongle_usb)
+            return
+        if not self.cfg.get("watch_dongle"):
+            _log.info("dongle %s is not watched: switched off in the settings", self._dongle_usb)
+            return
         self.dongle = Dongle(ids[0], ids[1], self._dongle_changed, rule=rule)
         self.dongle.start()
 
@@ -1344,8 +1360,11 @@ def main() -> int:
     ctypes.windll.user32.SetProcessDPIAware()
     set_app_id()
     # Which of the two builds this is decides who updates it, and it is the
-    # first thing worth knowing when reading somebody else's log.
-    _log.info("=== start, frozen=%s, from=%s ===", is_frozen(),
+    # first thing worth knowing when reading somebody else's log. So are the
+    # version and the Windows it runs on: the same headset can work under one
+    # and not under another.
+    _log.info("=== start %s, Windows build %d, frozen=%s, from=%s ===", __version__,
+              sys.getwindowsversion().build, is_frozen(),
               "the Microsoft Store" if update.from_store() else "the releases page")
     if already_running():
         # Somebody started the program by hand while it is already running —
