@@ -722,6 +722,7 @@ class App:
         if devices.default_id(is_output=True, max_age=0.0) == auto:
             self._release_auto(auto)
         else:
+            _log.info("the sound is not on the headset: it stays where it is")
             self._auto_held = False
 
     def _devices_changed(self, added: set, removed: set) -> None:
@@ -756,6 +757,8 @@ class App:
         if current == auto:
             self._auto_held = True
         elif not self._auto_held or devices.is_active(auto):
+            if self._auto_held:
+                _log.info("the sound was moved off the priority device outside the program")
             self._auto_held = False
             self._auto_prev = current
         # Otherwise the priority device has gone and Windows moved the sound

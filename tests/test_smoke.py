@@ -2195,6 +2195,14 @@ class _Vol:
 class _Sess:
     def __init__(self, name, path):
         self.Process, self.SimpleAudioVolume = _Proc(name, path), _Vol()
+        self._ctl = _Ctl(1)
+
+
+class _Ctl:
+    """IsSystemSoundsSession answers 0 (S_OK) for Windows' own sounds, 1 for the rest."""
+
+    def __init__(self, answer):
+        self.IsSystemSoundsSession = lambda: answer
 
 
 _saved_mx = (_mixer._sessions, _mixer.appicons.ensure)
@@ -2205,10 +2213,11 @@ check("the elevated one is listed, with a letter for an icon", _rows,
       {"game.exe": None, "chrome.exe": "icon.png"})
 
 # A program just closed leaves its session behind for a while. It has no process
-# to name, and so it stood in for Windows' own sounds.
+# to name, and so it stood in for Windows' own sounds. Those carry the id of a
+# process that is gone as well (seen on a real machine), so only Windows can tell.
 _gone, _windows = _Sess("x", None), _Sess("x", None)
-_gone.Process, _gone.ProcessId = None, 4242
-_windows.Process, _windows.ProcessId = None, 0
+_gone.Process = _windows.Process = None
+_windows._ctl = _Ctl(0)
 check("a closed program is not the system sounds", _mixer._session_name(_gone), None)
 check("Windows' own sounds still are", _mixer._session_name(_windows), _mixer.SYSTEM_SOUNDS)
 _mixer._sessions, _mixer.appicons.ensure = _saved_mx
