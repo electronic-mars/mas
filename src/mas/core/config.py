@@ -30,6 +30,7 @@ DEFAULTS: dict[str, Any] = {
     # did something, and nothing said so. The notification is the receipt.
     "notify_on_switch": True,
     "theme": "system",        # system | dark | light
+    "skin": "default",        # default | glass | classic
     # Which button switches the sound. The other one opens the window — they swap
     # together, there is no separate setting for the window.
     "switch_button": "left",  # left | right

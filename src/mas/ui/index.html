@@ -16,6 +16,7 @@
 <meta name="mas-token" content="%%MAS_TOKEN%%">
 <title>Master Audio Switcher</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="glass.css">
 
 <div class="shell">
 
@@ -23,7 +24,7 @@
        .pywebview-drag-region, so the buttons are kept outside it. -->
   <header class="cap">
     <div class="capdrag pywebview-drag-region">
-      <img class="mark" src="icons/app/icon_512.png" alt="">
+      <img class="mark" src="icons/app/logo_dark.png" alt="">
       <h1>Master Audio Switcher</h1>
     </div>
     <div class="sp">
@@ -78,6 +79,7 @@
     <div class="rightcol">
       <div class="lcd" id="lcd" aria-hidden="true">
         <div class="src"><span class="srcico" id="lcd-glyph"></span><span id="lcd-name"></span></div>
+        <div class="pctxt" id="vol-pct"></div>
         <div class="mid"><div class="num" id="lcd-vol"></div><div id="lcd-lvl"></div></div>
         <div class="volbar" id="volbar"></div>
       </div>

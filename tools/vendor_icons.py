@@ -47,6 +47,8 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     missing = []
     for name, source in sorted(ALL.items()):
+        if source == "own":
+            continue            # drawn here, already in OUT
         src = pkg / f"{source}Icon.js"
         if not src.is_file():
             missing.append(f"{name} -> {source}")

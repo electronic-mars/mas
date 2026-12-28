@@ -15,9 +15,10 @@ const GLYPHS = [
   'mark-cat', 'mark-clover', 'mark-duck', 'mark-wink', 'mark-ghost',
   'mark-skull', 'mark-reactor', 'mark-brain', 'mark-gamepad', 'mark-joystick',
   'mark-nintendo', 'mark-spotify', 'mark-vr', 'mark-ipod', 'mark-cassette',
-  'mark-nfc', 'mark-crown', 'mark-bird', 'speaker-desk', 'speaker-radio'];
+  'mark-nfc', 'mark-crown', 'mark-bird', 'speaker-desk', 'speaker-radio',
+  'mark-saturn', 'mark-saturn-speaker'];
 
-const AVATAR_COLORS = ['#F0453A', '#4A154B', '#1DB954', '#5865F2', '#0A84FF', '#E9711C', '#8E44AD'];
+const AVATAR_COLORS = ['#F0453A', '#4A154B', '#1DB954', '#5865F2', '#0A84FF', 'var(--avatar)', '#8E44AD'];
 
 let state = null;
 let mixerData = null;
@@ -195,6 +196,9 @@ function paintKnob(value) {
   $('knob').setAttribute('aria-valuenow', Math.round(value));
   paintVolume(value);
   paintVolumeBar(value);
+  // The glass skin has no digits of glass and no cells: a number and a slider.
+  $('vol-pct').textContent = `${Math.round(value)}%`;
+  $('volbar').style.setProperty('--vol', value / 100);
 }
 
 // One call in flight per lane; the extra ones on the way collapse into the last
@@ -279,6 +283,7 @@ function paintMicMeter(peak) {
 // pressed in. The volume stays where it was, as in Windows.
 function showMuted(on) {
   $('lcd-vol').classList.toggle('muted', on);
+  $('vol-pct').classList.toggle('muted', on);
   const key = $('btn-mute');
   key.classList.toggle('down', on);
   key.setAttribute('aria-pressed', on);
@@ -356,13 +361,16 @@ function wireKnob() {
   el.addEventListener('pointerup', release);
   el.addEventListener('pointercancel', release);
 
-  el.addEventListener('wheel', (e) => {
+  const onWheel = (e) => {
+    // On glass there is no knob to turn the wheel over, the slider stands in for it.
+    if (e.currentTarget !== el && document.documentElement.dataset.skin !== 'glass') return;
     e.preventDefault();
     knobBusy = true;
     setKnob(knobValue + (e.deltaY < 0 ? 2 : -2));
     clearTimeout(el._t);
     el._t = setTimeout(() => { knobBusy = false; }, 400);
-  }, { passive: false });
+  };
+  for (const it of [el, $('volbar')]) it.addEventListener('wheel', onWheel, { passive: false });
 
   el.addEventListener('keydown', (e) => {
     // The arrows were here; the rest is what anyone who reaches a slider by
@@ -448,7 +456,7 @@ function deviceRow(d, { draggable = false, active = false } = {}) {
 // A microphone row: the name, and under it one word about the one in use —
 // "Works" in green only when it really does (the same microphone serves the
 // calls and it is not muted), otherwise the reason in red. Nothing else: no
-// marks, no tags. There used to be an orange mark for the "base" microphone,
+// marks, no tags. There used to be a coloured mark for the "base" microphone,
 // and next to a green "in use" it read as two ways of saying "this one is on".
 function micRow(d) {
   const sub = d.is_default
@@ -511,14 +519,14 @@ function avatarColor(name) {
 }
 
 // The master volume icon is large, level with the device icons on the first
-// tab. The old fifteen-pixel one got lost inside the orange tile.
+// tab. The old fifteen-pixel one got lost inside the coloured tile.
 const SPEAKER_SVG = '<span class="mxico" style="-webkit-mask-image:url(icons/ui/vol-high.svg);mask-image:url(icons/ui/vol-high.svg)"></span>';
 const SPEAKER_OFF_SVG = SPEAKER_SVG.replaceAll('vol-high', 'vol-x');
 // An application's own icon is not touched: the mute mark sits in its corner.
 const MUTE_BADGE = '<span class="mbadge"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4.5v15L7 15H3z"/><path d="M15.5 9l6 6m0-6l-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></span>';
 
 // Every slider of the tab carries a thin live level under it, with the peak
-// held a moment in orange. The levels come from their own quick poll (see
+// held a moment in the accent. The levels come from their own quick poll (see
 // pollLevels), not from the list, so they move without the rows being redrawn.
 const SLIDER = (pct) => `<div class="slider mxs" data-act="vol">
     <div class="track"></div><div class="fill" style="width:${pct}%"></div>
@@ -648,9 +656,11 @@ setInterval(pollLevels, 120);
 // -------------------------------------------------------------- settings tab
 // A settings row: name and explanation on the left, the control on the right.
 // All rows of a section live in one `group` panel, so the right column lines
-// itself up without any fixed widths.
+// itself up without any fixed widths. On glass the explanation is not printed —
+// it is the tooltip of the row, the way an ordinary Windows program does it.
 function stRow(label, desc, ctl, { stack = false } = {}) {
-  return `<div class="st ${stack ? 'stack' : ''}">
+  const tip = desc && state.settings.skin === 'glass' ? ` title="${esc(desc)}"` : '';
+  return `<div class="st ${stack ? 'stack' : ''}"${tip}>
       <div class="col"><div class="nm">${label}</div>${desc ? `<div class="ds">${desc}</div>` : ''}</div>
       <div class="ctl">${ctl}</div>
     </div>`;
@@ -735,6 +745,8 @@ function renderSettings() {
   // The attribute is data-set-theme on purpose: data-theme sits on the page
   // root, and closest('[data-theme]') would find it on any click in the window.
   const seg = (v, label) => `<button class="seg" data-set-theme="${v}" aria-selected="${theme === v}">${label}</button>`;
+  const skin = state.settings.skin || 'default';
+  const skinSeg = (v, label) => `<button class="seg" data-set-skin="${v}" aria-selected="${skin === v}">${label}</button>`;
   const langOptions = LANGUAGES.map(([code, label]) =>
     `<option value="${code}" ${state.settings.language === code ? 'selected' : ''}>${label}</option>`).join('');
 
@@ -844,6 +856,9 @@ function renderSettings() {
     ])}
      <h2 class="sec micro">${secIcon('sec-appearance')}${t('appearance')}</h2>
      ${group([
+      stRow(t('skin_row'), '',
+        `<div class="segs wide">${skinSeg('default', t('skin_default'))}${skinSeg('glass', t('skin_glass'))}${skinSeg('classic', t('skin_classic'))}</div>`,
+        { stack: true }),
       stRow(t('theme_row'), '',
         `<div class="segs wide">${seg('system', t('theme_system'))}${seg('dark', t('theme_dark'))}${seg('light', t('theme_light'))}</div>`,
         { stack: true }),
@@ -906,7 +921,7 @@ function updateBlock() {
 
 function renderAbout() {
   $('panel-about').innerHTML = `<div class="about">
-      <img class="logo" src="icons/app/icon_512.png" alt="">
+      <img class="logo" src="icons/app/logo_dark.png" alt="">
       <h2>Master Audio Switcher</h2>
       <div class="micro" style="margin-top:6px">${t('version')} ${state.settings.version}</div>
       <p>${t('about_text')}</p>
@@ -1146,12 +1161,30 @@ function showDongleWizard() {
 }
 
 // -------------------------------------------------------------------- shared
+let painted = '';
+
+// The frosted glass is Windows' own and lies behind the page, so Python is asked
+// to put it there. The page stays opaque until the answer is "it is there": on a
+// Windows without it, or before it arrives, the skin is simply a plain colour.
+async function paintWindow(skin, dark) {
+  const root = document.documentElement;
+  const want = `${skin} ${dark}`;
+  if (want === painted) return;
+  painted = want;
+  if (skin !== 'glass') root.removeAttribute('data-glass');
+  const real = await call('paint_window', { glass: skin === 'glass', dark }).catch(() => false);
+  if (painted === want) root.toggleAttribute('data-glass', real === true);
+}
+
 function applyTheme() {
   const mode = state?.settings?.theme ?? 'system';
   const dark = mode === 'dark' ? true
     : mode === 'light' ? false
       : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const skin = state?.settings?.skin || 'default';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.skin = skin;
+  paintWindow(skin, dark);
 }
 
 function renderAll() {
@@ -1268,6 +1301,12 @@ document.addEventListener('click', async (e) => {
   const themeBtn = e.target.closest('[data-set-theme]');
   if (themeBtn) {
     state = await call('set_setting', { key: 'theme', value: themeBtn.dataset.setTheme });
+    return renderAll();
+  }
+
+  const skinBtn = e.target.closest('[data-set-skin]');
+  if (skinBtn) {
+    state = await call('set_setting', { key: 'skin', value: skinBtn.dataset.setSkin });
     return renderAll();
   }
 
@@ -1416,7 +1455,11 @@ document.addEventListener('pointerdown', (e) => {
 $('scroller').addEventListener('scroll', updateFade);
 window.addEventListener('resize', updateFade);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  if (state) renderAll();
+  if (!state) return;
+  renderAll();
+  // On this very event the window library puts its own backdrop in place of the
+  // glass, sometimes after us: ask for the glass once more when it is done.
+  setTimeout(() => { painted = ''; applyTheme(); }, 1000);
 });
 
 // ------------------------------------------------------------------- startup

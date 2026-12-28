@@ -1,4 +1,6 @@
-/* Braun: graphite body, a single orange accent, recessed controls. */
+/* Braun: graphite body, a single accent, recessed controls. Three skins, chosen
+   by data-skin on the root: the default one below, "classic" — the same
+   instrument with the orange it was born with — and "glass" in glass.css. */
 
 :root{
   --bg:#1C1F24; --panel:#1C1F24; --panel-hi:#23272D;
@@ -8,7 +10,11 @@
      the old #5F6773 gave 2.99:1 on a card, which is formally unreadable.
      This one is 5.1:1 — the norm for small text, with room to spare. */
   --tx:#E9ECF1; --tx-2:#98A0AC; --tx-3:#88909B;
-  --acc:#F26A21; --acc-soft:rgba(242,106,33,.16); --on-acc:#140702;
+  --acc:#38A3AB; --acc-soft:rgba(56,163,171,.18); --on-acc:#04191B;
+  /* A hint under a setting is a colour of its own: in the accent it would read
+     as one more thing that is switched on. */
+  --warn:#E6CB6A;
+  --avatar:#D6336C;      /* one of the letter tiles of the mixer */
   --led:#4ADE80; --danger:#FF6B6B;
   /* The glass of the LCD window: pale grey-green, like a real panel with no
      backlight. Segments are almost black, and unlit ones are barely visible:
@@ -23,7 +29,7 @@
   --card:#F7F5F1; --card-hi:#FFFFFF;
   --line:rgba(0,0,0,.09); --line-hi:rgba(0,0,0,.16);
   --tx:#23262B; --tx-2:#5C6169; --tx-3:#626871;
-  --acc-soft:rgba(242,106,33,.14);
+  --acc:#1F6F76; --acc-soft:rgba(31,111,118,.14); --on-acc:#FFFFFF; --warn:#665200;
   --led:#22A45D;
   /* On the cream body the same glass is taken one shade darker, otherwise the
      window blends into the panel and stops reading as recessed. */
@@ -32,6 +38,14 @@
   --sunk:rgba(0,0,0,.08);
   --active-row:rgba(0,0,0,.035);
 }
+:root[data-skin="classic"]{--acc:#F26A21; --acc-soft:rgba(242,106,33,.16); --on-acc:#140702; --warn:var(--acc); --avatar:#E9711C}
+:root[data-skin="classic"][data-theme="light"]{--acc-soft:rgba(242,106,33,.14)}
+/* The logo has no background of its own: white on the dark theme, dark ink on the
+   light one. The classic skin keeps the old logo on its tile. */
+:root[data-theme="light"] :is(.mark,.logo){content:url(icons/app/logo_light.png)}
+:root[data-skin="classic"] :is(.mark,.logo){content:url(icons/app/icon_classic.png)}
+:root[data-skin="classic"] .mark{width:22px;height:22px;margin:0;border-radius:6px;box-shadow:0 2px 6px -2px rgba(0,0,0,.6)}
+:root[data-skin="classic"] .logo{width:72px;height:72px;margin:4px auto 12px;border-radius:18px;box-shadow:0 10px 26px -8px rgba(0,0,0,.75)}
 
 *{box-sizing:border-box;margin:0;padding:0}
 /* The focus ring from a mouse press is removed: the browser draws it as a
@@ -40,6 +54,9 @@
    tell where you are when tabbing. */
 :focus{outline:none}
 :focus-visible{outline:1px solid var(--acc);outline-offset:-3px}
+/* On a control filled with the accent a ring of the same colour is no ring. */
+:is(.btn:not(.ghost),.seg[aria-selected="true"],.chk[aria-checked="true"],.sw[aria-checked="true"],
+  .gi[aria-selected="true"],.mx.master .ap):focus-visible{outline-color:var(--on-acc)}
 html,body{height:100%;overflow:hidden}
 /* Everything 10% larger, through one factor so the proportions stay put.
    The window is enlarged by the same amount, so nothing overflows. */
@@ -60,8 +77,7 @@ body{
 .cap{display:flex;align-items:center;padding:10px 8px 0 14px;flex:none}
 .capdrag{display:flex;align-items:center;gap:9px;flex:1;min-width:0;
   padding:4px 0;cursor:default}
-.mark{width:22px;height:22px;border-radius:6px;flex:none;display:block;
-  box-shadow:0 2px 6px -2px rgba(0,0,0,.6)}
+.mark{width:28px;height:28px;margin:-3px 0;flex:none;display:block}
 .cap h1{font-size:10px;text-transform:uppercase;letter-spacing:.18em;font-weight:500;
   color:var(--tx-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sp{display:flex;gap:2px;flex:none}
@@ -123,12 +139,13 @@ html.mini #btn-mini .to-full{display:block}
   box-shadow:inset 0 2px 3px rgba(0,0,0,.55)}
 .ti{width:15px;height:15px;fill:currentColor;display:block}
 /* The mute key stands apart from the three media keys and latches: pressed in
-   and orange while the sound is off. */
+   and in the accent while the sound is off. */
 .tbtn.sepl{margin-left:5px;color:var(--tx-2)}
-.tbtn.down{color:var(--acc);border-color:rgba(242,106,33,.25);
+.tbtn.down{color:var(--acc);border-color:color-mix(in srgb,var(--acc) 25%,transparent);
   background:linear-gradient(180deg,#1B1F25 0%,#22262D 100%);box-shadow:inset 0 2px 3px rgba(0,0,0,.6)}
-:root[data-theme="light"] .tbtn.down{color:#D2561A;
+:root[data-theme="light"] .tbtn.down{color:var(--acc);
   background:linear-gradient(180deg,#DDD9D1 0%,#E9E6DF 100%);box-shadow:inset 0 2px 3px rgba(0,0,0,.2)}
+:root[data-skin="classic"][data-theme="light"] .tbtn.down{color:#D2561A}
 
 :root[data-theme="light"] .transport{background:rgba(0,0,0,.13)}
 :root[data-theme="light"] .tbtn{color:#2B2E33;border-color:rgba(0,0,0,.1);
@@ -156,6 +173,7 @@ html.mini #btn-mini .to-full{display:block}
 .src{display:flex;align-items:center;gap:5px;font-size:9px;font-weight:700;letter-spacing:.12em;
   text-transform:uppercase;white-space:nowrap;overflow:hidden;opacity:.9}
 .src #lcd-name{overflow:hidden;text-overflow:ellipsis}
+.pctxt{display:none}      /* the volume as a plain number: the glass skin only */
 .srcico{width:12px;height:12px;flex:none;background:var(--lcd-ink);
   -webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
 .mid{display:flex;align-items:flex-end;justify-content:space-between}
@@ -258,7 +276,7 @@ h2.sec{margin:12px 0 7px 3px}
 .chk{width:19px;height:19px;border-radius:6px;flex:none;border:1.5px solid var(--line-hi);
   background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
 /* Checkmarks, switches and buttons no longer glow: when everything glows, the
-   accent stops highlighting anything. The orange glow is kept for the knob and
+   accent stops highlighting anything. The glow is kept for the knob and
    the current-device indicator — there it means "running right now". */
 .chk[aria-checked="true"]{background:var(--acc);border-color:transparent}
 .chk svg{width:11px;height:11px;stroke:var(--on-acc);stroke-width:2.8;fill:none;display:none}
@@ -309,7 +327,7 @@ h2.sec{margin:12px 0 7px 3px}
   font-size:13px;font-weight:600;color:#fff;text-transform:uppercase}
 .mx .ap img{width:34px;height:34px;display:block;object-fit:contain}
 /* The master volume tile: the icon through a mask, the colour contrasting with
-   the orange. */
+   the accent. */
 .mx .ap .mxico{width:30px;height:30px;display:block;background:var(--on-acc);
   -webkit-mask-position:center;-webkit-mask-size:contain;-webkit-mask-repeat:no-repeat;
   mask-position:center;mask-size:contain;mask-repeat:no-repeat}
@@ -361,7 +379,7 @@ h2.sec .aside{margin-left:auto;margin-right:3px}
 @keyframes eq{from{height:3px}to{height:10px}}
 :root[data-theme="light"] .eq i{background:#17804A}
 /* the level line sits right under the track, thin and grey, so it reads as a
-   gauge and not as a second slider; the held peak is a short orange tick */
+   gauge and not as a second slider; the held peak is a short tick in the accent */
 .slider.mxs .track::after{display:none}
 .slider.mxs .lvl{position:absolute;left:0;right:0;top:calc(50% + 3px);height:2px;border-radius:1px;
   background:var(--line);pointer-events:none}
@@ -409,7 +427,8 @@ select.narrow{width:auto;min-width:148px;padding:8px 34px 8px 11px}
   border-radius:50%;background:linear-gradient(180deg,#7C838E,#5A616B);
   box-shadow:0 1px 2px rgba(0,0,0,.4);transition:left .13s ease}
 .sw[aria-checked="true"]{background:var(--acc);border-color:transparent}
-.sw[aria-checked="true"] i{left:18px;background:linear-gradient(180deg,#FFF,#E2E6EC)}
+.sw[aria-checked="true"] i{left:18px;background:var(--on-acc)}
+[data-skin="classic"] .sw[aria-checked="true"] i{background:linear-gradient(180deg,#FFF,#E2E6EC)}
 
 .segs{display:flex;gap:4px}
 .segs.wide{width:100%}
@@ -424,7 +443,7 @@ select.narrow{width:auto;min-width:148px;padding:8px 34px 8px 11px}
   font-variant-numeric:tabular-nums;min-width:96px}
 .seg.key.armed{border-color:var(--acc);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 .seg.drop{flex:0 0 auto;padding:8px 11px}
-.ds.warn{color:var(--acc);margin-top:6px}
+.ds.warn{color:var(--warn);margin-top:6px}
 
 select{width:100%;margin-top:8px;padding:10px 11px;border-radius:9px;cursor:pointer;
   background:var(--card-hi);border:1px solid var(--line);color:var(--tx);
@@ -434,13 +453,13 @@ select{width:100%;margin-top:8px;padding:10px 11px;border-radius:9px;cursor:poin
   background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;
   background-size:5px 5px,5px 5px;background-repeat:no-repeat}
 select:focus{outline:none;border-color:var(--line-hi)}
+select:focus-visible{border-color:var(--acc)}
 option{background:var(--panel-hi);color:var(--tx)}
 optgroup{background:var(--panel-hi);color:var(--tx-3);font-style:normal;font-size:11px}
 
 /* ---------- about ---------- */
 .about{text-align:center;padding:10px 8px 4px}
-.about .logo{width:72px;height:72px;border-radius:18px;display:block;margin:4px auto 12px;
-  box-shadow:0 10px 26px -8px rgba(0,0,0,.75)}
+.logo{width:96px;height:96px;display:block;margin:-8px auto 0}
 .about h2{font-size:11.5px;text-transform:uppercase;letter-spacing:.2em;font-weight:500}
 .about p{font-size:11.5px;color:var(--tx-2);line-height:1.65;margin:12px 6px 0}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:8px;padding:10px;border-radius:10px;border:0;cursor:pointer;
@@ -471,6 +490,8 @@ optgroup{background:var(--panel-hi);color:var(--tx-3);font-style:normal;font-siz
   cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
 .gi img{width:31px;height:31px}
 .gi[aria-selected="true"]{background:var(--acc);border-color:transparent}
+/* The chosen glyph is drawn in dark ink; on the deep teal it has to be white. */
+:root[data-skin="default"][data-theme="light"] .gi[aria-selected="true"] img{filter:invert(1) brightness(2)}
 
 /* ---------- first run ---------- */
 .welcome{position:fixed;inset:0;background:var(--bg);z-index:30;display:flex;flex-direction:column;
@@ -496,7 +517,7 @@ optgroup{background:var(--panel-hi);color:var(--tx-3);font-style:normal;font-siz
 .intro .hero h2{font-size:21px;font-weight:600;letter-spacing:-.01em;text-transform:none;margin-top:8px}
 .intro .hero p{font-size:12.5px;color:var(--tx-2);line-height:1.5;margin:6px 18px 0}
 .intro .stage{position:relative;margin-top:18px;height:150px;flex:none;overflow:hidden;border-radius:14px;
-  background:radial-gradient(120% 90% at 78% 110%,rgba(242,106,33,.20),rgba(242,106,33,0) 60%),
+  background:radial-gradient(120% 90% at 78% 110%,color-mix(in srgb,var(--acc) 20%,transparent),transparent 60%),
              linear-gradient(180deg,#22262C,#1B1E23);
   border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 .intro .bar{position:absolute;left:0;right:0;bottom:0;height:42px;display:flex;align-items:center;
@@ -507,7 +528,7 @@ optgroup{background:var(--panel-hi);color:var(--tx-3);font-style:normal;font-siz
 .intro .bar .me{position:relative;width:30px;height:30px;background:rgba(255,255,255,.07)}
 .intro .bar .me img{width:20px;height:20px}
 .intro .bar .me::before{content:'';position:absolute;inset:-4px;border-radius:9px;border:1.5px solid var(--acc);
-  box-shadow:0 0 18px 3px rgba(242,106,33,.3)}
+  box-shadow:0 0 18px 3px color-mix(in srgb,var(--acc) 30%,transparent)}
 .intro .bar .clock{font-size:10px;line-height:1.25;text-align:right;color:#DADFE6;margin-left:6px}
 .intro .cursor{position:absolute;width:15px;height:21px;right:112px;bottom:-9px;
   filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}

@@ -19,7 +19,7 @@ from .dock import Dock
 from .core.hotkey import Hotkeys
 from .core.meter import Meter
 from .core.players import Players
-from .core import language, runtime, screen, strings, update
+from .core import glass, language, runtime, screen, strings, update
 from .overlay import Overlay
 from .core.switcher import Switcher
 from .paths import is_frozen, log_path, ui_dir
@@ -276,6 +276,11 @@ class Api:
     def set_mini(self, on: bool, height: int | None = None):
         return self.app.set_mini(on, height)
 
+    def paint_window(self, glass: bool, dark: bool):
+        """The skin and the theme the page is drawn in, for what is behind the page.
+        True when Windows' glass is there."""
+        return self.app.paint_window(glass, dark)
+
     def hide_window(self):
         self.app.hide()
         return True
@@ -327,6 +332,7 @@ class App:
         # Mini view is session state, not a setting: it is not written to config.
         self._mini = False
         self._mini_height = 250
+        self._on_glass = False      # whether the window was put on Windows' glass
         # The full height the window is allowed on this screen. The real value
         # is measured in run(), once the window module has set DPI awareness.
         self._full_height = FULL_SIZE[1]
@@ -920,7 +926,7 @@ class App:
                 "title": title, "sub": strings.purpose(what),
                 "pct": round(snap["volume"] * 100) if dev.is_output else None,
                 "muted": bool(snap["muted"]) if dev.is_output else False,
-                "caption": caption}
+                "caption": caption, "skin": self.cfg.get("skin")}
         if track:
             now = self.players.snapshot()
             if now["playing"] and now["title"]:
@@ -1029,6 +1035,13 @@ class App:
         ok = screen.resize_at_tray(hwnd, *size)
         _log.info("mini view: %s, window %s×%s", on, *size)
         return ok
+
+    def paint_window(self, on_glass: bool, dark: bool) -> bool:
+        form = getattr(self.window, "native", None)
+        if form is None or not (on_glass or self._on_glass):
+            return False            # nothing to put there and nothing to take away
+        self._on_glass = on_glass
+        return glass.paint(form, on_glass, dark)
 
     def leave_mini(self) -> None:
         """Mini view is cancelled when we need to show what it does not have."""
@@ -1257,7 +1270,7 @@ class App:
             self.window = webview.create_window(
                 WINDOW_TITLE, url, width=FULL_SIZE[0], height=self._full_height,
                 resizable=False, frameless=True, easy_drag=False, hidden=True,
-                background_color="#1C1F24",
+                background_color=glass.SOLID,
             )
         try:
             if self.window is None:

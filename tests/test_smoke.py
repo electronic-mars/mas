@@ -1959,6 +1959,41 @@ check("the wheel card is built without asking Windows", (_card[0]["title"], _car
 _c.meter = type("M", (), {"snapshot": lambda self: {"device_id": ""}})()
 check("no device yet: no card", _c._hover_card(), None)
 
+print("The skins")
+check("a new look unless another is chosen", DEFAULTS["skin"], "default")
+check("the card is told the skin", _card[0]["skin"], "default")
+_pics = {(s, l): overlay_mod._render({"title": "T", "sub": "S", "pct": 50, "muted": False,
+                                      "caption": "C", "skin": s}, l, 1.0)
+         for s in ("default", "glass", "classic") for l in (False, True)}
+
+
+def _has(img, rgb):
+    return any(p[:3] == rgb and p[3] == 255 for _, p in img.getcolors(1 << 24))
+
+
+check("the orange is in the classic skin only",
+      [k for k, img in _pics.items() if _has(img, (242, 106, 33))],
+      [("classic", False), ("classic", True)])
+_ui = Path(__file__).resolve().parents[1] / "src" / "mas" / "ui"
+_css = (_ui / "app.css").read_text(encoding="utf-8")
+check("and on the page as well",
+      [line for line in _css.splitlines()
+       if ("F26A21" in line or "242,106,33" in line) and 'data-skin="classic"' not in line], [])
+check("nor in the glass skin", "F26A21" in (_ui / "glass.css").read_text(encoding="utf-8"), False)
+
+# Not glass until it is glass: a page that is transparent over a window that has
+# none is a black hole. And a window that never had it is left alone.
+import mas.app as skin_app  # noqa: E402
+_g = App.__new__(App)
+_g._on_glass, _g.window, _painted = False, None, []
+check("no window yet: no glass", _g.paint_window(True, True), False)
+_g.window = type("W", (), {"native": "form"})()
+_paint, skin_app.glass.paint = skin_app.glass.paint, lambda f, on, dark: (_painted.append((on, dark)), on)[1]
+check("another skin on a plain window: nothing touched", (_g.paint_window(False, True), _painted), (False, []))
+check("the glass goes on", _g.paint_window(True, False), True)
+check("and comes off", (_g.paint_window(False, True), _painted), (False, [(True, False), (False, True)]))
+skin_app.glass.paint = _paint
+
 # The hook keeps only the notches that land on the icon, and swallows them.
 from mas import tray as _tray  # noqa: E402
 _t = _tray.Tray.__new__(_tray.Tray)
