@@ -8,7 +8,8 @@ One section per release, newest first. Version numbers follow
 - a new look, and a choice of three under Settings, Appearance, Style. Standard
   is the same instrument in teal instead of orange. Glass is an ordinary Windows
   window on Windows' own frosted glass, dark or light with the theme: no knob and
-  no display, a plain slider, and the explanations of the settings in tooltips.
+  no display, a plain slider, every section on a plate of its own under a
+  coloured icon, and the explanations of the settings in tooltips.
   Classic is the program exactly as it was, orange and all. The notifications and
   the volume card follow the choice. The frosted glass needs Windows 11 22H2;
   before that the same skin stands on a plain colour;
