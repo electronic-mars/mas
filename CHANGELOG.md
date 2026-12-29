@@ -3,6 +3,24 @@
 One section per release, newest first. Version numbers follow
 [semantic versioning](https://semver.org/).
 
+## 1.4.0
+
+- automatic switching works with any number of headphones, on a USB receiver,
+  Bluetooth or a cable. The ones switched on last have the sound; when they go
+  off, it returns to the device before them, passing over any that is off by then,
+  and in the end to the speakers. Ones going off that do not have the sound change
+  nothing, and neither does anything after you have moved the sound away by hand,
+  until headphones are switched on again. Each receiver is listened to on its own;
+- the settings have a switch for every pair instead of a list to choose one from.
+  The computer's own speakers are not offered: they are always there, so choosing
+  them meant that nothing ever switched. Where an earlier version had them chosen
+  and a headset the program knows has been connected, the headset takes their
+  place by itself, once;
+- a known headset is recognised by the name of its output as well, where Windows
+  does not give its USB address;
+- the log lists every output at the start, what it is connected through and
+  whether the sound follows it.
+
 ## 1.3.1
 
 - Glass: every section stands on a plate of its own, under its icon on a coloured
