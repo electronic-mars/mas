@@ -44,9 +44,10 @@ DEFAULTS: dict[str, Any] = {
     # The keyboard's own play key cannot be used: Windows gives it to whichever
     # player it considers current, and that is exactly what is being avoided.
     "hotkey_play": "",
-    # A device that takes over the sound as soon as it appears in the system and
-    # hands it back when it disappears. Empty — the usual behaviour.
-    "auto_device": "",
+    # The devices the sound follows by itself: whichever of them was switched on
+    # last has it, and when that one goes off the sound returns to where it was.
+    # Up to 1.3.1 there was one, under "auto_device" — see load().
+    "auto_devices": [],
     # Switch the microphone together with the headphones: recording moves to the
     # microphone of the same headset, and going back to the speakers restores the
     # previous microphone.
@@ -60,7 +61,7 @@ DEFAULTS: dict[str, Any] = {
     "switch_microphone": True,
     # Watch the headset through its USB dongle: the dongle is always plugged in,
     # and Windows does not see the headset being switched on. On by default, and
-    # it does nothing until the headset chosen above is one with a known dongle.
+    # it does nothing until a headset chosen above is one with a known dongle.
     # Off, automatic switching simply did not work for such a headset, and the
     # reason sat behind a switch nobody knew to look for.
     "watch_dongle": True,
@@ -104,6 +105,9 @@ class Config:
         self._lock = threading.Lock()
         self._save_lock = threading.Lock()
         self._data = dict(DEFAULTS)
+        # The single device an older version followed, just carried over. The app
+        # looks at it once: it could be the computer's own speakers.
+        self.auto_carried_over = False
         self.load()
 
     def load(self) -> None:
@@ -139,6 +143,9 @@ class Config:
                 and not kept.get("dongle_rules")):
             del kept["watch_dongle"]
             dropped.append("watch_dongle (false from 1.2.0 or older, which wrote it for everybody)")
+        if "auto_devices" not in raw and isinstance(raw.get("auto_device"), str) and raw["auto_device"]:
+            kept["auto_devices"] = [raw["auto_device"]]
+            self.auto_carried_over = True
         with self._lock:
             self._data = {**DEFAULTS, **kept}
         if dropped:
@@ -153,6 +160,9 @@ class Config:
         with self._save_lock:
             with self._lock:
                 data = dict(self._data)
+            # Up to 1.3.1 there was one device, under this key. An older copy can
+            # share the file, and without it would follow nothing.
+            data["auto_device"] = next(iter(data["auto_devices"]), "")
             try:
                 tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
                 tmp.replace(path)  # write via a temp file: a crash leaves no broken config

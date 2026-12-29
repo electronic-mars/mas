@@ -72,6 +72,8 @@ class Device:
     is_output: bool
     active: bool
     own_speakers: bool = False   # of the computer itself, see _own_speakers
+    usb: tuple[int, int] | None = None   # vendor and product, if it is on USB
+    bus: str = ""                # what it hangs on, in Windows' words, for the log
 
     @property
     def kind(self) -> str:
@@ -179,7 +181,8 @@ def _read_all() -> list[Device]:
             continue
         out.append(Device(id=d.id, name=d.FriendlyName or "Device",
                           is_output=is_output, active=str(d.state).endswith("Active"),
-                          own_speakers=_own_speakers(d.properties or {})))
+                          own_speakers=_own_speakers(d.properties or {}),
+                          usb=_usb_ids(d.properties or {}), bus=_bus(d.properties or {})))
     return out
 
 
@@ -397,31 +400,23 @@ def _own_speakers(props: dict) -> bool:
             and not any(bus in path for bus in ("USB", "BTH")))
 
 
-def usb_ids_of(device_id: str) -> tuple[int, int] | None:
-    """Vendor and product of the USB device behind an endpoint.
-
-    Returns None if the endpoint is not on USB — Bluetooth, for example — or is
-    gone from the system. Which of the two goes into the log: the headset is then
-    not followed, and nothing else would say why.
-    """
+def _usb_ids(props: dict) -> tuple[int, int] | None:
+    """Vendor and product of the USB device behind an endpoint. None if it is not
+    on USB — Bluetooth, for example."""
     import re
-    for d in _enumerate():
-        if d.id != device_id:
-            continue
-        props = d.properties or {}
-        behind, owner = props.get(_PKEY_BEHIND_OWNER), props.get(_PKEY_OWNER)
-        m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", f"{behind} {owner}", re.I)
-        if m:
-            return int(m.group(1), 16), int(m.group(2), 16)
-        # Without the last part of the path: it tells one unit from another, and
-        # for Bluetooth it is the headset's own address. A log gets attached to
-        # bug reports.
-        behind, owner = (str(p).rpartition("\\")[0] or p for p in (behind, owner))
-        _log.info("no dongle to watch: endpoint %s is not on USB (39: %s, 2: %s)",
-                  device_id[-13:], behind, owner)
-        return None
-    _log.info("no dongle to watch: endpoint %s is not in the system", device_id[-13:])
-    return None
+    m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})",
+                  f"{props.get(_PKEY_BEHIND_OWNER)} {props.get(_PKEY_OWNER)}", re.I)
+    return (int(m.group(1), 16), int(m.group(2), 16)) if m else None
+
+
+def _bus(props: dict) -> str:
+    """Both paths, without what tells one unit from another: the last part, and
+    the headset's own address, which Bluetooth LE has in the middle. A log gets
+    attached to bug reports."""
+    import re
+    paths = (props.get(_PKEY_BEHIND_OWNER), props.get(_PKEY_OWNER))
+    return ", ".join(re.sub(r"_[0-9A-F]{12}(?![0-9A-F])", "", p.rpartition("\\")[0] or p, flags=re.I)
+                     for p in map(str, paths) if p != "None") or "unknown"
 
 
 def tied_microphones() -> set[str]:

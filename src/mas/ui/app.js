@@ -755,21 +755,24 @@ function renderSettings() {
     `<button class="seg" data-set-button="${v}" aria-selected="${btn === v}">${label}</button>`;
 
   const hk = state.settings.hotkey || '';
-  const auto = state.settings.auto_device || '';
-  // The ones connected right now go on top as a separate group: people look for
-  // their headphones with their eyes, they do not read the whole list of ports
-  // Windows has piled up over the years.
+  // What comes and goes and is worn or carried gets a switch of its own. The rest,
+  // screens and everything Windows has piled up over the years, is in the list
+  // below them. The computer's own speakers are in neither: they are always
+  // there, so there is nothing for the sound to follow.
   const known = state.known_outputs || [];
+  const inRows = (d) => d.followed || (d.active && !d.own_speakers && !d.screen);
+  const others = known.filter((d) => !inRows(d) && !(d.active && d.own_speakers));
   const optGroup = (label, list) => (list.length
-    ? `<optgroup label="${label}">${list.map((d) =>
-      `<option value="${esc(d.id)}" ${auto === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</optgroup>`
+    ? `<optgroup label="${label}">${list.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</optgroup>`
     : '');
-  const autoOptions = `<option value="" ${auto ? '' : 'selected'}>${t('auto_none')}</option>`
-    + optGroup(t('auto_here'), known.filter((d) => d.active))
-    + optGroup(t('auto_away'), known.filter((d) => !d.active));
-  // The computer's own speakers hardly ever come or go. Chosen here they leave
-  // nothing to react to, and the setting looks broken rather than set wrong.
-  const autoStuck = known.some((d) => d.id === auto && d.active && d.own_speakers);
+  const followRows = known.filter(inRows).map((d) => stRow(esc(d.name), d.active ? '' : t('auto_away'),
+    `<button class="sw" data-follow="${esc(d.id)}" role="switch" aria-checked="${d.followed}" aria-label="${esc(d.name)}"><i></i></button>`)
+    // Chosen in an older version, or the headphones are in the socket at the
+    // back, which Windows calls speakers too: hence a hint and not a refusal.
+    + (d.followed && d.active && d.own_speakers
+      ? `<div class="st"><div class="ds warn">${t('auto_speakers')}</div></div>` : ''));
+  const headsets = [...new Set(known.filter((d) => d.followed && d.headset).map((d) => d.headset))];
+  const untaught = [...new Set(known.filter((d) => d.followed && d.usb && !d.headset).map((d) => d.usb))];
 
   // The keyboard shortcut and the mouse button are about the same thing: what
   // to switch sound with. That is why they share a section, and the row names
@@ -806,11 +809,13 @@ function renderSettings() {
     : toggle('autostart', t('autostart'), t('autostart_d'))])}
      <h2 class="sec micro">${secIcon('sec-auto')}${t('auto')}</h2>
      ${group([
-      stRow(t('auto_device'), t('auto_device_d'),
-        `<select id="auto-select">${autoOptions}</select>`, { stack: true }),
-      autoStuck ? `<div class="st"><div class="ds warn">${t('auto_speakers')}</div></div>` : '',
-      state.settings.dongle_name
-        ? toggle('watch_dongle', t('dongle'), t('dongle_d').replace('%s', state.settings.dongle_name))
+      stRow(t('auto_device'), t('auto_device_d'), ''),
+      ...followRows,
+      others.length ? `<div class="st stack"><div class="ctl"><select id="auto-select" aria-label="${t('auto_add')}">
+          <option value="" selected>${t('auto_add')}</option>${optGroup(t('auto_here'), others.filter((d) => d.active))}${optGroup(t('auto_away'), others.filter((d) => !d.active))}
+        </select></div></div>` : '',
+      headsets.length
+        ? toggle('watch_dongle', t('dongle'), t('dongle_d').replace('%s', esc(headsets.join(', '))))
         : '',
       // Offered only for a dongle nothing is known about: for a recognised one
       // the switch above already does the job, and teaching it again could only
@@ -822,10 +827,8 @@ function renderSettings() {
       // is switched OFF sat under a heading that reads as logs and bug reports.
       // People set the device above, found nothing else, and concluded the
       // feature was broken.
-      state.settings.dongle_usb && !state.settings.dongle_name
-        ? stRow(t('teach'), t('teach_d').replace('%s', state.settings.dongle_usb),
-          `<button class="seg drop" data-act="teach">${t('teach_btn')}</button>`, { stack: true })
-        : '',
+      ...untaught.map((usb) => stRow(t('teach'), t('teach_d').replace('%s', usb),
+        `<button class="seg drop" data-teach="${usb}">${t('teach_btn')}</button>`, { stack: true })),
     ])}
      <h2 class="sec micro">${secIcon('ui-wave')}${t('player')}</h2>
      ${group([
@@ -1055,7 +1058,7 @@ const WIZ_STEPS = ['on1', 'off1', 'on2', 'off2'];
 // says nothing is a real outcome — it just has to be reached, not sat in.
 const WIZ_PATIENCE = 25000;
 
-function showDongleWizard() {
+function showDongleWizard(usb) {
   let idx = 0, heard = 0, ready = false, result = null, timer = null, since = 0;
 
   const finished = () => idx === WIZ_STEPS.length - 1;
@@ -1153,7 +1156,7 @@ function showDongleWizard() {
     if (!result) call('dongle_wizard', { action: 'cancel' }).catch(() => {});
   });
 
-  call('dongle_wizard', { action: 'start' }).then((st) => {
+  call('dongle_wizard', { action: 'start', usb }).then((st) => {
     if (!st || !st.running) throw new Error('the dongle did not open');
     timer = setInterval(tick, 400);
     return enter(0);
@@ -1277,6 +1280,10 @@ document.addEventListener('click', async (e) => {
   }
 
   const sw = e.target.closest('.sw');
+  if (sw?.dataset.follow) {
+    state = await call('follow', { device_id: sw.dataset.follow, enabled: sw.getAttribute('aria-checked') !== 'true' });
+    return renderAll();
+  }
   if (sw) {
     const key = sw.dataset.set;
     state = await call('set_setting', { key, value: !state.settings[key] });
@@ -1326,7 +1333,8 @@ document.addEventListener('click', async (e) => {
   }
 
   if (e.target.closest('[data-act="startup"]')) return void call('open_startup_settings').catch(() => {});
-  if (e.target.closest('[data-act="teach"]')) return void showDongleWizard();
+  const teach = e.target.closest('[data-teach]');
+  if (teach) return void showDongleWizard(teach.dataset.teach);
   if (e.target.closest('[data-act="folder"]')) return void call('open_data_folder').catch(() => {});
   if (e.target.closest('[data-act="quit"]')) return void call('quit').catch(() => {});
 });
@@ -1359,7 +1367,7 @@ async function onChange(e) {
     renderAll();
   }
   if (e.target.id === 'auto-select') {
-    state = await call('set_setting', { key: 'auto_device', value: e.target.value });
+    state = await call('follow', { device_id: e.target.value, enabled: true });
     renderAll();
   }
   if (e.target.id === 'player-select') {

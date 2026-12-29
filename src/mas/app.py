@@ -114,8 +114,8 @@ class Api:
             self.app.hotkeys.bind("play", value)
         elif key == "priority_player":
             self.app.players.set_priority(value)
-        elif key in ("auto_device", "watch_dongle"):
-            self.app.sync_auto_device()
+        elif key == "watch_dongle":
+            self.app.sync_dongles()
         elif key == "switch_microphone" and value:
             # Switched back on: the microphone goes where the output is now.
             out = devices.default_id(is_output=True, max_age=0.0)
@@ -123,6 +123,11 @@ class Api:
                 self.app._follow_microphone(out)
         elif key == "tray_with_dock":
             self.app.dock.apply()
+        return self.app.state()
+
+    def follow(self, device_id: str, enabled: bool):
+        """Tick or untick a device the sound follows by itself."""
+        self.app.follow(device_id, enabled)
         return self.app.state()
 
     # --- updating ------------------------------------------------------
@@ -169,11 +174,12 @@ class Api:
         raise ValueError(f"no such action: {action}")
 
     # --- teaching an unknown dongle ------------------------------------
-    def dongle_wizard(self, action: str, step: str = ""):
+    def dongle_wizard(self, action: str, step: str = "", usb: str = ""):
         """One entry point for the wizard: start, step, poll, finish, cancel."""
         app = self.app
         if action == "start":
-            return app.wizard.start()
+            vid, pid = usb.split(":")
+            return app.wizard.start((int(vid, 16), int(pid, 16)))
         if action == "step":
             return app.wizard.step(step)
         if action == "poll":
@@ -182,7 +188,7 @@ class Api:
             return app.wizard.finish()
         if action == "cancel":
             app.wizard.stop()
-            app.sync_dongle()
+            app.sync_dongles()
             return {"running": False}
         raise ValueError(f"no such action: {action}")
 
@@ -294,6 +300,29 @@ class Api:
         return True
 
 
+def usb_text(ids: tuple[int, int]) -> str:
+    return f"{ids[0]:04X}:{ids[1]:04X}"
+
+
+def receiver_of(dev: devices.Device) -> tuple[int, int] | None:
+    """The USB receiver a device sits on. By its address, and for a model we know
+    by the name as well: which field the address is in depends on the driver."""
+    return dev.usb or next((ids for ids, rule in KNOWN_DONGLES.items()
+                            if rule["name"] in dev.name), None)
+
+
+class Watched:
+    """A dongle being listened to, and what it has said about its headset."""
+
+    def __init__(self, device: str, rule: dict):
+        self.device, self.rule = device, rule
+        self.listener: Dongle | None = None
+        self.on: bool | None = None      # None: not a word yet
+        # Everything the headset plays through: it can have one output for the
+        # game and one for the chat, and they go silent together.
+        self.outputs = {device}
+
+
 class App:
     def __init__(self):
         self.cfg = Config()
@@ -343,25 +372,22 @@ class App:
         # Snapshot of the "known outputs" list: dropped on a device-set event,
         # not on a timer.
         self._known_cache: list[dict] | None = None
-        self._known_pinned = ""
-        # Where to return the sound when the priority device disappears, and
-        # whether we are holding it right now. If the person left it by hand,
-        # we do not interfere.
-        self._auto_prev: str | None = None
-        self._auto_held = False
+        self._known_pinned: list[str] = []
+        # Automatic switching. The outputs the sound has been on, the latest
+        # last: that is the way back when the headphones go off. And the followed
+        # device that has the sound now, if one has: when any other goes off, or
+        # the person has moved the sound away by hand, we do not interfere.
+        self._trail: list[str] = []
+        self._trail_lock = threading.Lock()     # a click and the job thread
+        self._held: str | None = None
         # The base microphone is the one a person uses without a headset.
         self._mic_base: str | None = self.cfg.get("mic_base") or None
         self._blur_watch = False     # a wait to hide the window is running
         self._wheel_rest = 0         # part of a wheel notch not yet turned into volume
-        # USB dongle listener and the recognized headset name for the interface.
-        self.dongle: Dongle | None = None
+        # The USB dongles being listened to, by vendor and product.
+        self._dongles: dict[tuple[int, int], Watched] = {}
         self._dongle_lock = threading.Lock()
-        self._dongle_name: str | None = None
-        self._dongle_usb: str | None = None
-        # Last known headset state: None means we have not heard from it yet.
-        self._dongle_on: bool | None = None
-        self.wizard = Wizard(self.cfg, self.dongle_ids, self.sync_dongle,
-                             self.device_name, self.push_state)
+        self.wizard = Wizard(self.cfg, self.sync_dongles, self.headset_name, self.push_state)
         # What the window is called right now, and its handle. The title follows
         # the track, so the handle has to be remembered rather than looked up by
         # a name that no longer stands still.
@@ -376,13 +402,11 @@ class App:
             self._hwnd = screen.own_window(WINDOW_TITLE)
         return self._hwnd
 
-    def device_name(self, device_id: str) -> str:
-        """The name of an endpoint, present or not. From the cached list, so it
-        costs nothing — enumerating the disabled ones takes half a second."""
-        if not device_id:
-            return ""
-        return next((d["name"] for d in self.known_outputs_cached(device_id)
-                     if d["id"] == device_id), "")
+    def headset_name(self, ids: tuple[int, int]) -> str:
+        """The followed device that sits on this USB receiver."""
+        followed = self.cfg.get("auto_devices")
+        return next((d.name for d in devices.list_devices(only_active=False)
+                     if d.id in followed and receiver_of(d) == ids), "")
 
     # --- state for the interface ---------------------------------------
     def state(self) -> dict:
@@ -423,9 +447,12 @@ class App:
         # page needs no poller of its own: the counter it already watches is
         # bumped on every step, including each slice of the download.
         settings["update"] = self.updater.state()
-        settings["dongle_name"] = self._dongle_name
-        settings["dongle_usb"] = self._dongle_usb
-        known = self.known_outputs_cached(settings.get("auto_device", ""))
+        known = []
+        for d in self.known_outputs_cached(settings["auto_devices"]):
+            rule = self.dongle_rule(d["ids"]) if d["ids"] else None
+            known.append({**d, "followed": d["id"] in settings["auto_devices"],
+                          "usb": usb_text(d["ids"]) if d["ids"] else "",
+                          "headset": rule["name"] if rule else ""})
         return {
             "outputs": outputs,
             "inputs": [pack(d) for d in devs if not d.is_output],
@@ -433,7 +460,7 @@ class App:
             "settings": settings,
         }
 
-    def known_outputs_cached(self, pinned: str = "") -> list[dict]:
+    def known_outputs_cached(self, pinned: list[str]) -> list[dict]:
         """The same list, but computed once.
 
         Enumerating every endpoint, including the disabled ones, costs half a
@@ -450,31 +477,31 @@ class App:
         self._known_cache = None
 
     @staticmethod
-    def known_outputs(pinned: str = "") -> list[dict]:
-        """The list for choosing the priority device.
+    def known_outputs(pinned: list[str] = ()) -> list[dict]:
+        """The list for choosing the devices the sound follows.
 
-        You have to choose it exactly when the headphones are off, so the
+        You have to choose them exactly when the headphones are off, so the
         endpoints that are absent right now are needed too. But Windows piles up
         their duplicates over the years: four separate "Digital Audio (HDMI)"
         entries add up. Identical names mean one and the same jack, so we keep
         one record per name, preferring a live one, and drop unnamed endpoints
         entirely.
         """
-        best: dict[str, devices.Device] = {}
-        for d in devices.list_devices(only_active=False):
-            # "Device" is the fallback name devices.py gives an endpoint that
-            # reports none of its own — it is data, and must match that literal.
-            if not d.is_output or d.name in ("", "Device"):
-                continue
-            kept = best.get(d.name)
-            # The already selected device must stay in the list, otherwise the
-            # setting would look reset even though it is in force.
-            if kept is None or d.id == pinned or (d.active and not kept.active
-                                                  and kept.id != pinned):
-                best[d.name] = d
-        ordered = sorted(best.values(), key=lambda d: (not d.active, d.name.lower()))
+        outputs = [d for d in devices.list_devices(only_active=False)
+                   # "Device" is the fallback name devices.py gives an endpoint that
+                   # reports none of its own — it is data, and must match that literal.
+                   if d.is_output and d.name not in ("", "Device")]
+        # Those already chosen stay in the list, otherwise the setting would look
+        # reset even though it is in force.
+        chosen = [d for d in outputs if d.id in pinned]
+        best = {d.name: d for d in sorted(outputs, key=lambda d: d.active)}
+        for d in chosen:
+            best.pop(d.name, None)
+        ordered = sorted([*chosen, *best.values()], key=lambda d: (not d.active, d.name.lower()))
         return [{"id": d.id, "name": d.name, "active": d.active,
-                 "own_speakers": d.own_speakers} for d in ordered]
+                 "own_speakers": d.own_speakers, "ids": receiver_of(d),
+                 "screen": devices.guess_icon(d.name, True) in Switcher.SCREENS}
+                for d in ordered]
 
     def current_device(self) -> devices.Device | None:
         cur = devices.default_id(is_output=True)
@@ -611,7 +638,20 @@ class App:
         if self.cfg.get("mic_base") != device_id:
             self.cfg.set("mic_base", device_id)
 
-    # --- priority device -------------------------------------------------
+    # --- automatic switching ---------------------------------------------
+    #
+    # One rule for any number of headphones: the ones switched on last have the
+    # sound; when they go off, it returns to the device it was on before them, or
+    # to the one before that if it is no longer there. Ones going off that do not
+    # have the sound change nothing.
+    def _sound_on(self, device_id: str | None) -> None:
+        """Note where the sound is."""
+        if not device_id:
+            return
+        with self._trail_lock:
+            self._trail = [i for i in self._trail if i != device_id] + [device_id]
+        self._held = device_id if device_id in self.cfg.get("auto_devices") else None
+
     def note_manual_switch(self, target: str) -> None:
         """The person switched by hand, to `target`.
 
@@ -622,86 +662,115 @@ class App:
         used to be dropped either way: switched away and back by hand, the
         headphones were switched off and the sound stayed on them, silent.
         """
-        auto = self.cfg.get("auto_device")
-        if not auto or target != auto:
-            self._auto_held = False
-            return
-        current = devices.default_id(is_output=True, max_age=0.0)
-        if current != auto:
-            self._auto_prev = current         # where the sound goes back to
-        self._auto_held = True
+        self._sound_on(devices.default_id(is_output=True, max_age=0.0))
+        self._sound_on(target)
 
-    def sync_auto_device(self) -> None:
+    def follow(self, device_id: str, enabled: bool) -> None:
+        """Tick or untick a device. A headset with two outputs, one for the game
+        and one for the chat, is on or off as a whole, and the sound can go to one
+        of them only: ticking the second takes the first one's place."""
+        ids = {d.id: receiver_of(d) for d in devices.list_devices(only_active=False)}
+        mine = ids.get(device_id)
+        chosen = [i for i in self.cfg.get("auto_devices")
+                  if i != device_id and not (enabled and mine and ids.get(i) == mine)]
+        self.cfg.set("auto_devices", chosen + [device_id] if enabled else chosen)
+        self.forget_known()
+        self.sync_auto_devices()
+
+    def _replace_own_speakers(self) -> None:
+        """An older version let the computer's own speakers be chosen, and with
+        them nothing ever switched: they are always there. If a headset the
+        program knows has been plugged into this machine, it is what was meant."""
+        outputs = [d for d in devices.list_devices(only_active=False) if d.is_output]
+        chosen = self.cfg.get("auto_devices")
+        if not any(d.id in chosen and d.active and d.own_speakers for d in outputs):
+            return
+        cycle = self.cfg.get("cycle")
+        headsets = [d for d in outputs if (ids := receiver_of(d)) and self.dongle_rule(ids)]
+        # Of its two outputs, the one the person switches to by hand.
+        headsets.sort(key=lambda d: (d.id not in cycle, not d.active))
+        if headsets:
+            _log.info("the computer's own speakers were chosen for automatic switching: "
+                      "following %s instead", headsets[0].name)
+            self.cfg.set("auto_devices", [headsets[0].id])
+            self.forget_known()
+
+    def log_outputs(self) -> None:
+        """What there is and what is done about it: "it does not switch" cannot be
+        looked into from another machine without this."""
+        followed = self.cfg.get("auto_devices")
+        for d in devices.list_devices(only_active=False):
+            if d.is_output and (d.active or d.id in followed):
+                _log.info("output %s: %s, %s%s; on %s", d.name,
+                          "followed" if d.id in followed else "not followed",
+                          "here" if d.active else "away",
+                          ", the computer's own speakers" if d.own_speakers else "", d.bus)
+
+    def sync_auto_devices(self) -> None:
         """The setting could have been turned on while the headphones are
         already connected. We consider them held if the sound really is on them
         — otherwise the very first time they are turned off the setting would
         look like it does nothing."""
-        auto = self.cfg.get("auto_device")
-        if auto:
-            # By name: with the speakers chosen instead of the headphones nothing
-            # ever switches, and an id does not show that this is what happened.
-            _log.info("automatic switching follows %s",
-                      self.device_name(auto) or f"{auto[-13:]}, which is not in the system")
-        current = devices.default_id(is_output=True, max_age=0.0)
-        self._auto_held = bool(auto) and current == auto
-        self._auto_prev = None if self._auto_held else current
-        self.sync_dongle()
-
-    def dongle_ids(self) -> tuple[int, int] | None:
-        """The USB identifiers of the priority device, if it has any. If not,
-        the reason is in the log."""
-        auto = self.cfg.get("auto_device")
-        if not auto:
-            _log.info("no dongle to watch: no device is chosen for automatic switching")
-            return None
-        return devices.usb_ids_of(auto)
+        followed = self.cfg.get("auto_devices")
+        names = {d.id: d.name for d in devices.list_devices(only_active=False)}
+        _log.info("automatic switching follows %s", ", ".join(
+            names.get(i) or f"{i[-13:]}, which is not in the system" for i in followed)
+            or "nothing: no device is chosen")
+        self._held = None
+        self._sound_on(devices.default_id(is_output=True, max_age=0.0))
+        self.sync_dongles()
 
     def dongle_rule(self, ids: tuple[int, int]) -> dict | None:
         """A shipped model first, then whatever this copy worked out itself."""
-        rule = KNOWN_DONGLES.get(ids)
-        if rule is not None:
-            return rule
-        return self.cfg.get("dongle_rules").get(f"{ids[0]:04X}:{ids[1]:04X}")
+        return KNOWN_DONGLES.get(ids) or self.cfg.get("dongle_rules").get(usb_text(ids))
 
-    def sync_dongle(self) -> None:
-        """Start or stop the dongle listener to match the current settings.
+    def sync_dongles(self, came_back: list[str] = ()) -> None:
+        """Listen to the dongles of the followed headsets, and to no others.
 
-        Called from the job thread (the headset's device came back) and from
+        Called from the job thread (a headset's device came back) and from
         request threads (a setting changed, the wizard closed). Two at once
         could each start a listener, and the one overwritten kept running with
         nobody able to stop it."""
         with self._dongle_lock:
-            self._sync_dongle()
+            self._sync_dongles(came_back)
 
-    def _sync_dongle(self) -> None:
-        if self.dongle is not None:
-            self.dongle.stop()
-            self.dongle = None
-        # Whatever the old listener knew is about to be out of date, and a new
-        # one has not heard anything yet. Saying "not heard yet" is the honest
-        # answer and the one everything below is written to handle.
-        self._dongle_on = None
-        self._dongle_name = self._dongle_usb = None
-        ids = self.dongle_ids()
-        if ids is None:
-            return                            # not USB — no dongle can be here
-        self._dongle_usb = f"{ids[0]:04X}:{ids[1]:04X}"
-        rule = self.dongle_rule(ids)
-        if rule is None:
-            _log.info("dongle %s is not watched: the program does not know this model "
-                      "and has not been taught it", self._dongle_usb)
-            return                            # unknown: the wizard is offered instead
-        self._dongle_name = rule["name"]      # the interface will show a toggle
-        if self.wizard.running:
-            _log.info("dongle %s is not watched: the wizard is holding it", self._dongle_usb)
-            return
-        if not self.cfg.get("watch_dongle"):
-            _log.info("dongle %s is not watched: switched off in the settings", self._dongle_usb)
-            return
-        self.dongle = Dongle(ids[0], ids[1], self._dongle_changed, rule=rule)
-        self.dongle.start()
+    def _sync_dongles(self, came_back: list[str] = ()) -> None:
+        known = {d.id: d for d in devices.list_devices(only_active=False)}
+        wanted = {}
+        for device_id in self.cfg.get("auto_devices"):
+            dev = known.get(device_id)
+            ids = receiver_of(dev) if dev else None
+            if ids is None:
+                _log.info("no dongle to watch: %s", f"{dev.name} is not on USB ({dev.bus})"
+                          if dev else f"endpoint {device_id[-13:]} is not in the system")
+                continue
+            rule, usb = self.dongle_rule(ids), usb_text(ids)
+            if rule is None:
+                _log.info("dongle %s is not watched: the program does not know this model "
+                          "and has not been taught it", usb)
+            elif self.wizard.ids == ids:
+                _log.info("dongle %s is not watched: the wizard is holding it", usb)
+            elif not self.cfg.get("watch_dongle"):
+                _log.info("dongle %s is not watched: switched off in the settings", usb)
+            else:
+                wanted[ids] = (device_id, rule)
+        for ids, w in list(self._dongles.items()):
+            # One that stays keeps what it has heard: the headset is not going to
+            # say it again. One whose device has just come back starts afresh.
+            if wanted.get(ids) == (w.device, w.rule) and w.device not in came_back:
+                del wanted[ids]
+            else:
+                w.listener.stop()
+                del self._dongles[ids]
+        for ids, (device_id, rule) in wanted.items():
+            outputs = {d.id for d in known.values() if d.is_output and receiver_of(d) == ids}
+            w = Watched(device_id, rule)
+            w.outputs = outputs
+            w.listener = Dongle(*ids, lambda on, w=w: self._dongle_changed(w, on), rule=rule)
+            self._dongles[ids] = w
+            w.listener.start()
 
-    def _dongle_changed(self, on: bool) -> None:
+    def _dongle_changed(self, w: "Watched", on: bool) -> None:
         """The dongle reported that the headset was turned on or off.
 
         Reports arrive in batches: at startup the dongle dumps several of them
@@ -709,69 +778,62 @@ class App:
         sound back and forth several times a second (314 such events in the
         log). We react only to a change of state.
         """
-        if on == self._dongle_on:
+        if on == w.on:
             return
-        self._dongle_on = on
-        auto = self.cfg.get("auto_device")
-        if not auto:
-            return
+        w.on = on
         if on:
-            self._dispatch(self._grab_auto, auto)
+            self._dispatch(self._grab_auto, w.device)
         else:
-            self._dispatch(self._headset_off, auto)
+            self._dispatch(self._headset_off, w)
 
-    def _headset_off(self, auto: str) -> None:
+    def _headset_off(self, w: "Watched") -> None:
         """The headset was switched off, its receiver still in the machine. The
         sound comes back only if it is on the headset now, however it got there:
         the person can also choose a device in Windows itself, and what we
         remember of our own switches knows nothing about that."""
-        if devices.default_id(is_output=True, max_age=0.0) == auto:
-            self._release_auto(auto)
+        current = devices.default_id(is_output=True, max_age=0.0)
+        self._sound_on(current)
+        if current in w.outputs:
+            self._held = w.device
         else:
             _log.info("the sound is not on the headset: it stays where it is")
-            self._auto_held = False
+        self._release_auto(w.device)
 
     def _devices_changed(self, added: set, removed: set) -> None:
         """Called from the meter thread: the set of endpoints has changed."""
         self.forget_known()
         self.push_state()
-        auto = self.cfg.get("auto_device")
-        if not auto:
-            return
-        if auto in added:
-            job = self._auto_appeared
-        elif auto in removed and self._auto_held:
-            job = self._release_auto
-        else:
-            return
-        self._dispatch(job, auto)
+        followed = self.cfg.get("auto_devices")
+        # What has come before what has gone: with one pair swapped for another
+        # the sound goes straight over, without a stop at the speakers.
+        if here := [i for i in followed if i in added]:
+            self._dispatch(self._auto_appeared, here)
+        for gone in followed:
+            if gone in removed:
+                self._dispatch(self._release_auto, gone)
 
     def _default_changed(self, device_id: str) -> None:
         """The default device changed — no matter who changed it."""
         self.refresh_tray()
         self.push_state()
-        auto = self.cfg.get("auto_device")
-        if auto:
-            self._dispatch(self._note_default, auto)
+        self._dispatch(self._note_default, device_id)
 
-    def _note_default(self, auto: str) -> None:
+    def _note_default(self, _device_id: str) -> None:
         """Keep up with switches made outside the program, in Windows itself:
-        whether the sound is on the priority device, and where it was before."""
+        whether the sound is on a followed device, and where it was before."""
         current = devices.default_id(is_output=True, max_age=0.0)
-        if not current:
+        if not current or current == self._held:
             return
-        if current == auto:
-            self._auto_held = True
-        elif not self._auto_held or devices.is_active(auto):
-            if self._auto_held:
-                _log.info("the sound was moved off the priority device outside the program")
-            self._auto_held = False
-            self._auto_prev = current
-        # Otherwise the priority device has gone and Windows moved the sound
-        # itself. That is no choice of the person's: _release_auto is on its way.
+        if self._held:
+            if not devices.is_active(self._held):
+                # The headphones have gone and Windows moved the sound itself.
+                # That is no choice of the person's: _release_auto is on its way.
+                return
+            _log.info("the sound was moved off the headphones outside the program")
+        self._sound_on(current)
 
-    def _dispatch(self, job, auto: str) -> None:
-        self._jobs.put((job, auto))
+    def _dispatch(self, job, about) -> None:
+        self._jobs.put((job, about))
 
     def _job_loop(self) -> None:
         """One thread for the whole session that switches sound on events.
@@ -788,9 +850,9 @@ class App:
         import comtypes
         comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         while True:
-            job, auto = self._jobs.get()
+            job, about = self._jobs.get()
             try:
-                job(auto)
+                job(about)
             except Exception:
                 _log.exception("automatic switching failed")
 
@@ -805,21 +867,22 @@ class App:
     # has physically pushed a plug into a socket is not a delay anybody feels.
     DONGLE_FIRST_WORD = 2.0
 
-    def _headset_asleep(self) -> bool:
+    def _headset_asleep(self, device_id: str) -> bool:
         """Does the dongle say the headset is not switched on?
 
         Only meaningful while we are listening to one — with no dongle, or an
         unknown one, there is nobody to ask and the answer is no.
         """
-        if self.dongle is None:
+        w = next((w for w in list(self._dongles.values()) if w.device == device_id), None)
+        if w is None:
             return False
         end = time.monotonic() + self.DONGLE_FIRST_WORD
-        while self._dongle_on is None and time.monotonic() < end:
+        while w.on is None and time.monotonic() < end:
             time.sleep(0.05)
-        return self._dongle_on is False
+        return w.on is False
 
-    def _auto_appeared(self, auto: str) -> None:
-        """The priority device is back in the system.
+    def _auto_appeared(self, here: list[str]) -> None:
+        """Followed devices are back in the system.
 
         For a wireless headset that means its dongle has just been plugged in,
         which says nothing about whether the headset itself is switched on. And
@@ -827,43 +890,51 @@ class App:
         the machine then — it never looked again for the rest of the session.
         So: open the dongle first, ask it, and only then decide.
         """
-        self.sync_dongle()
-        self._grab_auto(auto)
+        self.sync_dongles(here)
+        # Several at once, with a dock for example: the first in the list ends up
+        # with the sound, and the others stand behind it on the way back.
+        for device_id in reversed(here):
+            self._grab_auto(device_id)
 
-    def _grab_auto(self, auto: str) -> None:
-        if self._headset_asleep():
+    def _grab_auto(self, device_id: str) -> None:
+        dev = self.switcher.device_by_id(device_id)
+        name = dev.name if dev else device_id[-13:]
+        if self._headset_asleep(device_id):
             # Handing the sound to a headset nobody has switched on is worse
             # than doing nothing: it goes somewhere silent, and the person is
             # left wondering what broke.
-            _log.info("the priority device is here, but its headset is off")
+            _log.info("%s is here, but the headset is off", name)
             return
         current = devices.default_id(is_output=True, max_age=0.0)
-        self._auto_held = True
-        if current == auto:
+        if current == device_id:
             # Windows already gave the sound to the headphones on its own —
             # there is nothing to switch, but the tray icon is still ours and it
             # must show the new device.
-            self.show_device(self.switcher.device_by_id(auto))
+            self.show_device(dev)
             self.push_state()
-            return
-        self._auto_prev = current
-        _log.info("the priority device appeared, taking the sound")
-        self._go(auto)
+        else:
+            self._sound_on(current)
+            _log.info("%s switched on, taking the sound", name)
+            self._go(device_id)
+        self._sound_on(device_id)
 
-    def _release_auto(self, auto: str) -> None:
-        self._auto_held = False
-        present = {d.id for d in devices.list_devices(only_active=True) if d.is_output}
-        back = self._auto_prev if self._auto_prev in present else None
-        if back is None:
-            # The previous device is gone too (or we never remembered it) — take
-            # the first one marked in the cycle, just so the sound does not stay
-            # nowhere.
-            back = next((i for i in self.switcher.available() if i != auto), None)
-        self._auto_prev = None
-        if back is None:
+    def _release_auto(self, device_id: str) -> None:
+        """The headphones have gone off. If they had the sound, it goes back."""
+        if self._held != device_id:
             return
-        _log.info("the priority device disappeared, returning the sound")
+        self._held = None
+        off = {device_id}.union(*(w.outputs for w in list(self._dongles.values()) if w.on is False))
+        present = {d.id for d in devices.list_devices(only_active=True) if d.is_output} - off
+        # Nowhere we remember is there any more — take the first one marked in the
+        # cycle, just so the sound does not stay nowhere.
+        back = next((i for i in [*reversed(self._trail), *self.switcher.available()]
+                     if i in present), None)
+        if back is None:
+            _log.info("the headphones went off, and there is nothing to return the sound to")
+            return
+        _log.info("the headphones went off, returning the sound")
         self._go(back)
+        self._sound_on(back)
 
     def _button(self, pressed: str) -> None:
         if pressed == self.cfg.get("switch_button"):
@@ -1217,7 +1288,7 @@ class App:
             # The wizard lives in the window. Closing it mid-way would otherwise
             # leave the dongle held open by a listener nobody can reach again.
             self.wizard.stop()
-            self.sync_dongle()
+            self.sync_dongles()
         with self._ui_lock:
             self._state_rev += 1      # so the page learns of it on the next poll
 
@@ -1360,7 +1431,10 @@ class App:
         # used to appear 2.5 s after a manual start only because of that pause.
         if not self.meter.ready.wait(timeout=2.0):
             _log.info("the meter did not bind within 2 s — showing the window as is")
-        self.sync_auto_device()
+        if self.cfg.auto_carried_over:
+            self._replace_own_speakers()
+        self.log_outputs()
+        self.sync_auto_devices()
         # A manual start is obliged to show the window: Windows hides a new icon
         # in the tray overflow, and the person decides the program did not
         # start. A start from autostart goes to the tray silently, otherwise the

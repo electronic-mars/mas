@@ -39,7 +39,7 @@ check("the settings are in the demo's own folder",
 cfg = Config()
 check("it speaks English", cfg.get("language"), "en")
 check("the welcome is already done", cfg.get("onboarded"), True)
-check("the wireless headset takes over when it comes", cfg.get("auto_device"), demo.WIRELESS)
+check("the wireless headset takes over when it comes", cfg.get("auto_devices"), [demo.WIRELESS])
 
 print("\nThe devices")
 names = {d.name for d in devices.list_devices(max_age=0)}

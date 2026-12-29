@@ -44,6 +44,9 @@ class FakeConfig:
         self._d[k] = v
 
 
+_true_list = devices.list_devices
+
+
 def fake_world(present_ids, current_id, monkey_target=devices):
     """Replace the real devices with a given set."""
     monkey_target.list_devices = lambda only_active=True: [
@@ -196,33 +199,39 @@ check("a non-existent F key", hotkey.parse("Ctrl+F25"), None)
 check("Cyrillic does not produce a bogus key code", hotkey.parse("Ctrl+Ё"), None)
 
 print("Priority device")
+import mas.app as _the_app  # noqa: E402
 from mas.app import App  # noqa: E402
 
 
-def auto_app(auto_id, cycle=(A, B, C)):
+def auto_app(*followed, cycle=(A, B, C)):
     """A real App with a faked environment: we check exactly its own logic."""
     app = App.__new__(App)
-    app.cfg = FakeConfig(cycle=list(cycle), auto_device=auto_id)
+    app.cfg = FakeConfig(cycle=list(cycle), auto_devices=list(followed))
     app.switcher = Switcher(app.cfg)
     app.tray = None
     app.window = None
     threading = __import__("threading")
-    app._auto_prev, app._auto_held = None, False
-    app._auto_lock = threading.Lock()
+    app._trail, app._held = [], None
+    app._trail_lock = _the_app.threading.Lock()
     app._ui_lock, app._state_rev, app._pending_tab = threading.Lock(), 0, None
     app.moved = []
     app._go = lambda i: app.moved.append(i)
     # No dongle on this imaginary machine: these tests are about the decision to
     # switch, not about the headset's radio. The ones that are about it are
     # further down and hand the app a stand-in.
-    app.dongle = None
-    app._dongle_on = None
+    app._dongles = {}
     app.synced = 0
-    app.sync_dongle = lambda: setattr(app, "synced", app.synced + 1)
+    app.sync_dongles = lambda came_back=(): setattr(app, "synced", app.synced + 1)
     # In production the work goes off to a separate thread with its own COM
     # apartment; in the test we run it in place, to check the decision, not races.
-    app._dispatch = lambda job, auto: job(auto)
+    app._dispatch = lambda job, about: job(about)
     return app
+
+
+def power(app, device, on):
+    """The headset's own switch, heard through its dongle."""
+    w = app._dongles.setdefault(device, _the_app.Watched(device, {}))
+    app._dongle_changed(w, on)
 
 
 HP = "id-headphones"
@@ -232,13 +241,13 @@ app = auto_app(HP)
 fake_world([A, B], A)
 app._devices_changed({HP}, set())
 check("headphones appearing take the sound", app.moved, [HP])
-check("the previous device is remembered", app._auto_prev, A)
+check("the previous device is remembered", app._trail[0], A)
 
 # And it comes back exactly where it left from.
 fake_world([A, B], HP)
 app._devices_changed(set(), {HP})
 check("disappearing gives the sound back", app.moved, [HP, A])
-check("the memory of the previous one is cleared", app._auto_prev, None)
+check("and nothing is held any more", app._held, None)
 
 # The previous device is gone too — take the first ticked one, anything but nowhere.
 app = auto_app(HP)
@@ -268,8 +277,8 @@ fake_world([A, B], HP)
 app.note_manual_switch(A)                    # by hand to the speakers
 fake_world([A, B], A)
 app.note_manual_switch(HP)                   # and by hand back to the headphones
-check("chosen by hand, the headphones are held again", app._auto_held, True)
-check("and the way back is remembered", app._auto_prev, A)
+check("chosen by hand, the headphones are held again", app._held, HP)
+check("and the way back is remembered", app._trail, [A, HP])
 fake_world([A, B], HP)
 app._devices_changed(set(), {HP})
 check("switching them off gives the sound back", app.moved, [HP, A])
@@ -278,13 +287,13 @@ check("switching them off gives the sound back", app.moved, [HP, A])
 # the dongle, while the endpoint itself stays in the system.
 app = auto_app(HP)
 fake_world([A, B, HP], A)
-app._dongle_changed(True)                    # the headset is switched on
+power(app, HP, True)                    # the headset is switched on
 fake_world([A, B, HP], HP)
 app.note_manual_switch(A)
 fake_world([A, B, HP], A)
 app.note_manual_switch(HP)
 fake_world([A, B, HP], HP)
-app._dongle_changed(False)                   # and switched off
+power(app, HP, False)                   # and switched off
 check("the headset switched off by hand gives the sound back", app.moved, [HP, A])
 
 # Headphones chosen by hand without the program ever having taken them: the
@@ -301,7 +310,7 @@ app = auto_app(HP)
 fake_world([A, B], HP)
 app._devices_changed({HP}, set())
 check("the sound is already there — no extra switch", app.moved, [])
-check("but we are the ones holding them", app._auto_held, True)
+check("but we are the ones holding them", app._held, HP)
 
 # Switches made in Windows itself, past the program. The headset took the sound,
 # the person moved it to the monitor in the Windows settings and switched the
@@ -309,9 +318,9 @@ check("but we are the ones holding them", app._auto_held, True)
 _real_is_active = devices.is_active
 app = auto_app(HP)
 fake_world([A, B, HP], A)
-app._dongle_changed(True)
+power(app, HP, True)
 fake_world([A, B, HP], B)                    # in Windows, and nobody told us
-app._dongle_changed(False)
+power(app, HP, False)
 check("moved off the headset in Windows: the sound stays there", app.moved, [HP])
 
 # The other way round: chosen in Windows, the headset kept the sound for good.
@@ -320,8 +329,7 @@ fake_world([A, B, HP], B)
 devices.is_active = lambda i: True
 app._default_changed(B)                      # playing before the headset
 fake_world([A, B, HP], HP)
-app._dongle_on = True
-app._dongle_changed(False)
+power(app, HP, False)
 check("chosen in Windows, the headset gives the sound back to where it was", app.moved, [B])
 
 # The same with a headset whose endpoint goes away.
@@ -349,12 +357,177 @@ devices.is_active = _real_is_active
 # The program started on the speakers: that is where the sound goes back to.
 app = auto_app(HP)
 fake_world([A, B, HP], B)
-app.device_name = lambda i: i
-app.sync_auto_device()
-check("the device playing at the start is the way back", (app._auto_held, app._auto_prev), (False, B))
+app.sync_auto_devices()
+check("the device playing at the start is the way back", (app._held, app._trail), (None, [B]))
+
+# Any number of headphones, one rule: the ones switched on last have the sound,
+# and it goes back the way it came, past whatever is off by then.
+print("\nSeveral headphones")
+R1, R2, BT, WIRE = "id-radio1", "id-radio2", "id-bluetooth", "id-wired"
+
+
+class House:
+    """Speakers A, a screen B, two radio headsets whose receivers never leave,
+    Bluetooth and wired ones that come and go. The sound really moves here."""
+
+    def __init__(self, *followed, sound=A, cycle=(A, R1)):
+        self.app = app = auto_app(*(followed or (R1, R2, BT, WIRE)), cycle=cycle)
+        self.here, self.sound = [A, B, R1, R2], sound
+        for radio in (R1, R2):
+            app._dongles[radio] = _the_app.Watched(radio, {})
+            app._dongles[radio].on = False
+        app._go = self.move
+        devices.list_devices = lambda only_active=True: [
+            devices.Device(id=i, name=f"dev{i}", is_output=True, active=i in self.here)
+            for i in (A, B, R1, R2, BT, WIRE) if i in self.here or not only_active]
+        devices.default_id = lambda is_output=True, **kw: self.sound
+        devices.is_active = lambda i: i in self.here
+        app._note_default(sound)
+
+    def move(self, i):
+        self.sound = i
+
+    def on(self, i):
+        if i in (R1, R2):
+            power(self.app, i, True)
+        else:
+            self.here.append(i)
+            self.app._devices_changed({i}, set())
+        return self
+
+    def off(self, i, windows_first=False):
+        if i in (R1, R2):
+            power(self.app, i, False)
+            return self
+        self.here.remove(i)
+        if self.sound == i:                  # Windows does not leave it nowhere
+            self.sound = A
+            if windows_first:
+                self.app._default_changed(A)
+        self.app._devices_changed(set(), {i})
+        return self
+
+    def by_hand(self, i):
+        self.app.note_manual_switch(i)
+        self.sound = i
+        return self
+
+    def in_windows(self, i):
+        self.sound = i
+        self.app._default_changed(i)
+        return self
+
+
+for _what, _house, _want in (
+    ("the last one switched on has the sound", House().on(R1).on(BT), BT),
+    ("a radio headset after a Bluetooth one, the same", House().on(BT).on(R1), R1),
+    ("it goes off, and the one before is still on", House().on(R1).on(BT).off(BT), R1),
+    ("and that one goes off too", House().on(R1).on(BT).off(BT).off(R1), A),
+    ("the one without the sound goes off: nothing moves", House().on(R1).on(BT).off(R1), BT),
+    ("then the last one: past the one that is off", House().on(R1).on(BT).off(R1).off(BT), A),
+    ("two radio headsets are told apart", House().on(R1).on(R2).off(R1), R2),
+    ("and the sound returns from one to the other", House().on(R1).on(R2).off(R2), R1),
+    ("four on, three off in any order", House().on(R1).on(BT).on(WIRE).on(R2).off(BT).off(R2).off(R1), WIRE),
+    ("all four off: back to the start", House(sound=B).on(R1).on(BT).on(WIRE).on(R2)
+     .off(WIRE).off(R1).off(R2).off(BT), B),
+    ("switched on again, it takes the sound again", House().on(R1).on(BT).off(R1).on(R1), R1),
+    ("away by hand: the sound stays there when they go off", House().on(R1).on(BT).by_hand(A).off(BT).off(R1), A),
+    ("the receiver says 'on' once more: no reason to take it back", House().on(R1).by_hand(A).on(R1), A),
+    ("away by hand, then others switched on", House().on(R1).by_hand(B).on(BT), BT),
+    ("and off: where the person had put it, not on the first ones", House().on(R1).by_hand(B).on(BT).off(BT), B),
+    ("moved by hand between two that are on", House().on(R1).on(BT).by_hand(R1).off(R1), BT),
+    ("moved in Windows, the same", House().on(R1).on(BT).in_windows(R1).off(R1), BT),
+    ("Windows takes the sound off first: it still returns", House().on(R1).on(BT).off(BT, windows_first=True), R1),
+    ("one not ticked is left to Windows", House(R1).on(BT), A),
+    ("and does not get in the way", House(R1).on(R1).on(BT).off(R1), A),
+):
+    check(_what, _house.sound, _want)
+
+_h = House(BT, WIRE)
+_h.here += [BT, WIRE]
+_h.app._devices_changed({BT, WIRE}, set())   # a dock brings two at once
+check("two at once: the first in the list has the sound", _h.sound, BT)
+check("and the other one is next", _h.off(BT).sound, WIRE)
+_h = House(BT, WIRE).on(BT)
+_h.here.remove(BT)
+_h.here.append(WIRE)
+_h.sound = A
+_h.app._devices_changed({WIRE}, {BT})        # one plugged out as the other comes in
+check("one swapped for another: the sound goes straight over", (_h.sound, _h.off(WIRE).sound), (WIRE, A))
+devices.is_active = _real_is_active
+
+# A headset with an output for the game and one for the chat has one receiver.
+_USB = (0x0951, 0x16EA)
+_GAME, _CHAT = "id-game", "id-chat"
+_flight = [devices.Device(id=A, name="Speakers (Realtek(R) Audio)", is_output=True, active=True, own_speakers=True),
+           devices.Device(id=_GAME, name="Speakers (2- HyperX Cloud Flight S Game)", is_output=True, active=True, usb=_USB),
+           devices.Device(id=_CHAT, name="Headset Earphone (2- HyperX Cloud Flight S Chat)", is_output=True, active=True, usb=_USB),
+           devices.Device(id=BT, name="Headphones (Buds)", is_output=True, active=False)]
+devices.list_devices = lambda only_active=True: [d for d in _flight if d.active or not only_active]
+devices.default_id = lambda is_output=True, **kw: A
+app = auto_app(_GAME, BT)
+app.forget_known = lambda: None
+app.follow(_CHAT, True)
+check("ticking its second output takes the first one's place", app.cfg.get("auto_devices"), [BT, _CHAT])
+app.follow(BT, False)
+check("unticking touches nothing else", app.cfg.get("auto_devices"), [_CHAT])
+
+
+
+def _switched_off(sound):
+    """The headset goes off with the sound on this output of it, the other one
+    having had it before."""
+    app = auto_app(_CHAT)
+    app._dongles[_USB] = w = _the_app.Watched(_CHAT, {})
+    w.outputs, w.on = {_GAME, _CHAT}, True
+    for i in (A, _GAME, _CHAT, sound):
+        app._sound_on(i)
+    devices.default_id = lambda is_output=True, **kw: sound
+    app._dongle_changed(w, False)
+    return app.moved
+
+
+check("off with the sound on the ticked output: not to its other one, as silent", _switched_off(_CHAT), [A])
+check("off with the sound on the other output: it comes back too", _switched_off(_GAME), [A])
+
+# One listener per receiver. Ticking another device must not make the first
+# forget what its headset has said: it says it once.
+_made = []
+
+
+class _Heard:
+    def __init__(self, vid, pid, on_change, rule=None):
+        _made.append((vid, pid))
+        self.stopped = False
+
+    def start(self):
+        pass
+
+    def stop(self):
+        self.stopped = True
+
+
+_real_dongle, _the_app.Dongle = _the_app.Dongle, _Heard
+app = auto_app(_CHAT)
+del app.sync_dongles
+app._dongle_lock = __import__("threading").Lock()
+app.wizard = type("W", (), {"ids": None})()
+app.sync_dongles()
+app._dongles[_USB].on = True
+app.cfg.set("auto_devices", [_CHAT, BT])
+app.sync_dongles()
+check("another device ticked: the receiver is not opened anew", (_made, app._dongles[_USB].on), ([_USB], True))
+app.sync_dongles([_CHAT])
+check("and all of its outputs are known", app._dongles[_USB].outputs, {_GAME, _CHAT})
+check("plugged in again, it is", (_made, app._dongles[_USB].on), ([_USB, _USB], None))
+_last = app._dongles[_USB].listener
+app.cfg.set("auto_devices", [BT])
+app.sync_dongles()
+check("unticked, it is let go", (_last.stopped, app._dongles), (True, {}))
+_the_app.Dongle = _real_dongle
 
 # The setting is off — nothing happens at all.
-app = auto_app("")
+app = auto_app()
 fake_world([A, B], A)
 app._devices_changed({HP}, set())
 app._devices_changed(set(), {HP})
@@ -993,10 +1166,9 @@ class FakeDongle:
 def wizard_app():
     """A Wizard wired to fakes: a config, a dongle that is always 1234:5678,
     a resync that only counts, and a device with a name."""
-    cfg = FakeConfig(auto_device="id-hp", dongle_rules={}, watch_dongle=False)
+    cfg = FakeConfig(auto_devices=["id-hp"], dongle_rules={}, watch_dongle=False)
     resyncs = []
-    wiz = Wizard(cfg, lambda: (0x1234, 0x5678), lambda: resyncs.append(1),
-                 lambda device_id: "Cloud Flight S", lambda: None)
+    wiz = Wizard(cfg, lambda: resyncs.append(1), lambda ids: "Cloud Flight S", lambda: None)
     wiz.cfg, wiz.resyncs = cfg, resyncs
     return wiz
 
@@ -1006,7 +1178,7 @@ real_dongle, wizard_mod.Dongle = wizard_mod.Dongle, FakeDongle
 real_product, wizard_mod.product_name = wizard_mod.product_name, lambda v, p: "Test Dongle"
 try:
     app = wizard_app()
-    check("the wizard opens the dongle", app.start()["running"], True)
+    check("the wizard opens the dongle", app.start((0x1234, 0x5678))["running"], True)
     check("and it opens it to listen, not to decode", FakeDongle.started[-1], (0x1234, 0x5678, True))
     check("and told the program's own listener to step aside", app.resyncs, [1])
     check("nothing is filed before the first step", app.state()["heard"], 0)
@@ -1037,7 +1209,7 @@ try:
     # Nothing switched: the same reports in every step. Saying so plainly beats
     # saving a rule that would fire at random.
     app = wizard_app()
-    app.start()
+    app.start((0x1234, 0x5678))
     for step in Wizard.STEPS:
         app.step(step)
         app._report(b"\x0b\x00\xbb\x01\x01")
@@ -1475,17 +1647,13 @@ check("and it is on out of the box",
 print("\nA dongle that arrives after we do")
 
 
-class FakeDongle:
-    def stop(self):
-        pass
-
-
 def appearing(dongle_says):
     """What happens when the priority device turns up, given what the dongle says."""
     app = auto_app(HP)
     app.DONGLE_FIRST_WORD = 0.1     # no test should wait two seconds for this
-    app.dongle = None if dongle_says == "no dongle" else FakeDongle()
-    app._dongle_on = {"on": True, "off": False, "silent": None}.get(dongle_says)
+    if dongle_says != "no dongle":
+        app._dongles[HP] = _the_app.Watched(HP, {})
+        app._dongles[HP].on = {"on": True, "off": False, "silent": None}[dongle_says]
     fake_world([A, B], A)
     app._devices_changed({HP}, set())
     return app
@@ -1498,7 +1666,7 @@ check("with no dongle to ask, the sound moves as it always did",
 check("a headset the dongle says is off does not get the sound",
       appearing("off").moved, [])
 check("and we do not pretend to be holding it",
-      appearing("off")._auto_held, False)
+      appearing("off")._held, None)
 check("a headset the dongle says is on does", appearing("on").moved, [HP])
 # A dongle that has not said anything within the wait is treated as no dongle at
 # all: better to switch to a headset that might be off than to stop switching
@@ -1512,7 +1680,6 @@ check("a silent dongle does not block switching for ever",
 # in between, 2 with the standard one. Only 39 was read. The values are from a
 # machine that has both kinds; the Bluetooth address is made up.
 print("\nThe dongle is found whichever driver serves the headset")
-import mas.app as _the_app  # noqa: E402
 from pycaw.constants import DEVICE_STATE  # noqa: E402
 from pycaw.pycaw import AudioUtilities as _Pycaw  # noqa: E402
 
@@ -1526,11 +1693,11 @@ _BLUETOOTH = {_FIELD + "2": r"{1}.BTHENUM\{0000110B-0000-1000-8000-00805F9B34FB}
 _SOUND_CARD = {_FIELD + "2": r"{1}.HDAUDIO\FUNC_01&VEN_10DE&DEV_00A4\5&1A2B3C4&0&0001"}
 
 
-def _on_machine(properties, job, device_id=HP):
+def _on_machine(properties, job, device_id=HP, name="An output"):
     """Run the job on a machine whose only audio output has these properties."""
     real = _Pycaw.GetAllDevices
     _Pycaw.GetAllDevices = lambda: [type("D", (), {
-        "id": device_id, "properties": properties, "FriendlyName": "An output", "state": "Active"})()]
+        "id": device_id, "properties": properties, "FriendlyName": name, "state": "Active"})()]
     try:
         return job()
     finally:
@@ -1538,7 +1705,7 @@ def _on_machine(properties, job, device_id=HP):
 
 
 def _usb_ids(properties):
-    return _on_machine(properties, lambda: devices.usb_ids_of(HP))
+    return _on_machine(properties, lambda: devices._read_all()[0].usb, devices.OUTPUT_PREFIX)
 
 
 check("Intel's driver in between", _usb_ids(_INTEL), (0x0951, 0x16EA))
@@ -1602,22 +1769,33 @@ class _Listener:
         pass
 
 
-def _following(properties, wizard=False, auto=HP, **settings):
-    """The real _sync_dongle there: is it listening, the name the settings show
+_HEADSET = devices.OUTPUT_PREFIX + ".headset"
+
+
+def _following(properties, wizard=None, auto=_HEADSET, name="An output", **settings):
+    """The real _sync_dongles there: is it listening, the name the settings show
     beside the switch, and what went into the log."""
     app = App.__new__(App)
-    app.cfg = FakeConfig(auto_device=auto, **settings)
-    app.dongle = None
-    app.wizard = type("W", (), {"running": wizard})()
-    told, real = _Told(), _the_app.Dongle
+    app.cfg = FakeConfig(auto_devices=[auto] if auto else [], **settings)
+    app._dongles = {}
+    app.wizard = type("W", (), {"ids": wizard})()
+    devices.invalidate()
+
+    def job():
+        app._sync_dongles()
+        ids = _the_app.receiver_of(devices.list_devices(only_active=False)[0])
+        return (app.dongle_rule(ids) or {}).get("name") if ids else None
+    told, real, faked = _Told(), _the_app.Dongle, devices.list_devices
+    devices.list_devices = _true_list
     logging.getLogger("mas").addHandler(told)
     _the_app.Dongle = _Listener
     try:
-        _on_machine(properties, app._sync_dongle)
+        shown = _on_machine(properties, job, _HEADSET, name)
     finally:
-        _the_app.Dongle = real
+        _the_app.Dongle, devices.list_devices = real, faked
         logging.getLogger("mas").removeHandler(told)
-    return app.dongle is not None, app._dongle_name, told.text
+        devices.invalidate()
+    return bool(app._dongles), shown, told.text
 
 
 check("on the standard driver, without being asked",
@@ -1628,11 +1806,19 @@ check("switched off by the person: not listening, the switch still there",
 for _why, _words, _got in (
         ("switched off", "switched off in the settings", _following(_STANDARD, watch_dongle=False)),
         ("a model nobody taught", "1234:5678 is not watched", _following(_UNKNOWN)),
-        ("the wizard has it", "the wizard is holding it", _following(_STANDARD, wizard=True)),
+        ("the wizard has it", "the wizard is holding it", _following(_STANDARD, wizard=(0x0951, 0x16EA))),
         ("not on USB", "is not on USB", _following(_BLUETOOTH)),
-        ("gone from the system", "is not in the system", _following(_STANDARD, auto="id-gone")),
-        ("nothing chosen", "no device is chosen", _following(_STANDARD, auto=""))):
+        ("gone from the system", "is not in the system", _following(_STANDARD, auto="id-gone"))):
     check(f"not listening, {_why}: the log says so", (_got[0], _words in _got[2]), (False, True))
+# How Windows writes the address down on a machine we have not seen is unknown.
+# The model's name is in the name of its output everywhere.
+check("a known model is recognised by its name where the address is not to be found",
+      _following({}, name="Headset Earphone (2- HyperX Cloud Flight S Chat)")[:2],
+      (True, "HyperX Cloud Flight S"))
+_LE = {_FIELD + "2": r"{1}.BTHLEDEVICE\{0000184E-0000-1000-8000-00805F9B34FB}_DEV_VID&02054C_PID&0E6E"
+                     r"_REV&0100_AABBCCDDEEFF\9&1A2B3C4&0&0026"}
+_said = _following(_LE)[2]
+check("a Bluetooth LE address is not told either", ("BTHLEDEVICE" in _said, "AABBCCDDEEFF" in _said), (True, False))
 _said = _following(_BLUETOOTH)[2]
 check("the log names the kind of device, not the address of this one",
       ("BTHENUM" in _said, "AABBCCDDEEFF" in _said), (True, False))
@@ -1640,20 +1826,22 @@ check("the log names the kind of device, not the address of this one",
 
 def _choice_in_log(auto):
     app = App.__new__(App)
-    app.cfg = FakeConfig(auto_device=auto)
-    app.device_name = lambda i: "Speakers (Realtek(R) Audio)" if i == A else ""
-    app.sync_dongle = lambda: None
+    app.cfg = FakeConfig(auto_devices=[auto] if auto else [])
+    app.sync_dongles = lambda: None
+    app._trail, app._trail_lock = [], _the_app.threading.Lock()
+    fake_world([A], A)
     told = _Told()
     logging.getLogger("mas").addHandler(told)
     try:
-        app.sync_auto_device()
+        app.sync_auto_devices()
     finally:
         logging.getLogger("mas").removeHandler(told)
     return told.text
 
 
 check("the log names the device chosen for automatic switching",
-      "Speakers (Realtek(R) Audio)" in _choice_in_log(A), True)
+      f"dev{A}" in _choice_in_log(A), True)
+check("or that there is none", "no device is chosen" in _choice_in_log(""), True)
 check("and says when it is no longer in the system",
       "not in the system" in _choice_in_log("id-gone"), True)
 
@@ -1746,6 +1934,37 @@ check("switched off here, it stays off", Config().get("watch_dongle"), False)
 check("switched off after teaching in an older version, it stays off",
       _settings_from(watch_dongle=False, dongle_rules={"1234:5678": {}}).get("watch_dongle"), False)
 _config_path().unlink()
+
+# One device up to 1.3.1, any number since. The choice comes along, and where it
+# was the computer's own speakers, which never come or go, the headset takes
+# their place: on a real machine nothing had ever switched because of it.
+print("\nThe device an older version followed")
+_cfg = _settings_from(auto_device=HP)
+check("it is carried over", (_cfg.get("auto_devices"), _cfg.auto_carried_over), ([HP], True))
+_cfg.set("theme", "dark")
+_again = Config()
+check("once", (_again.get("auto_devices"), _again.auto_carried_over), ([HP], False))
+check("and stays under the key an older copy sharing the file reads",
+      _json.loads(_config_path().read_text(encoding="utf-8")).get("auto_device"), HP)
+check("none chosen stays none", _settings_from(auto_device="").get("auto_devices"), [])
+_config_path().unlink()
+
+
+def _taken_over(outputs, chosen=A, cycle=(A, _CHAT)):
+    devices.list_devices = lambda only_active=True: [d for d in outputs if d.active or not only_active]
+    app = auto_app(chosen, cycle=cycle)
+    app.forget_known = lambda: None
+    app._replace_own_speakers()
+    return app.cfg.get("auto_devices")
+
+
+_by_name = [devices.Device(id=d.id, name=d.name, is_output=True, active=d.active, own_speakers=d.own_speakers)
+            for d in _flight]
+check("the speakers give way to the headset, the output used by hand", _taken_over(_flight), [_CHAT])
+check("also where Windows does not give its address", _taken_over(_by_name), [_CHAT])
+check("other headphones chosen stay chosen", _taken_over(_flight, chosen=BT), [BT])
+check("with no headset we know nothing is guessed", _taken_over([_flight[0], _flight[3]]), [A])
+devices.list_devices = _real_list
 
 # Turning the knob while the sound is muted used to move the number and nothing
 # else: the person heard silence and went looking in the Windows settings. Now

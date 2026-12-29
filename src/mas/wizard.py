@@ -18,16 +18,14 @@ _log = log.get("wizard")
 class Wizard:
     STEPS = ("on1", "off1", "on2", "off2")
 
-    def __init__(self, cfg, dongle_ids, resync_dongle, device_name, on_change):
-        """`dongle_ids` answers which USB device the priority headset is on;
-        `resync_dongle` starts or stops the program's own listener to match the
+    def __init__(self, cfg, resync_dongle, headset_name, on_change):
+        """`resync_dongle` starts or stops the program's own listener to match the
         settings — it steps aside while the wizard runs and comes back after;
-        `device_name` names an endpoint for the report; `on_change` tells the
+        `headset_name` names what is on a USB device, for the report; `on_change` tells the
         page the state moved."""
         self._cfg = cfg
-        self._dongle_ids = dongle_ids
         self._resync = resync_dongle
-        self._device_name = device_name
+        self._headset_name = headset_name
         self._on_change = on_change
         # The run, while there is one: its buckets and its own listener, which
         # holds the dongle instead of the program's watcher.
@@ -38,14 +36,16 @@ class Wizard:
     def running(self) -> bool:
         return self._run is not None
 
-    def start(self) -> dict:
+    @property
+    def ids(self) -> tuple[int, int] | None:
+        """The dongle being taught right now."""
+        return self._run["ids"] if self._run else None
+
+    def start(self, ids: tuple[int, int]) -> dict:
         """Begin teaching. Listening runs from here to the end without a break:
         the reports simply land in the bucket of whichever step is running, so
         nothing is lost while the person is reaching for the headset."""
         self.stop()
-        ids = self._dongle_ids()
-        if ids is None:
-            return {"error": "no_dongle"}
         self._run = {"ids": ids, "step": "", "last": 0.0,
                      "steps": {s: [] for s in self.STEPS}}
         self._resync()                        # let go of the watcher, if any
@@ -108,7 +108,7 @@ class Wizard:
         rule = deduce(on, off) if on and off else None
         usb = f"{ids[0]:04X}:{ids[1]:04X}"
         name = (product_name(*ids)
-                or self._device_name(self._cfg.get("auto_device")) or usb)
+                or self._headset_name(ids) or usb)
         if rule is not None:
             rule = {**rule, "name": name}
             rules = {**self._cfg.get("dongle_rules"), usb: rule}
@@ -116,7 +116,7 @@ class Wizard:
             # They just taught it; switching it on themselves afterwards would be
             # a step that exists only to be clicked.
             self._cfg.set("watch_dongle", True)
-        text = self._report_text(usb, name, rule, steps)
+        text = self._report_text(usb, name, self._headset_name(ids), rule, steps)
         self.stop()
         self._resync()
         self._on_change()
@@ -133,14 +133,15 @@ class Wizard:
                 f"on 0x{rule['on']:02X}, off 0x{rule['off']:02X} "
                 f"(marker byte {pos} = 0x{val:02X})")
 
-    def _report_text(self, usb: str, name: str, rule: dict | None, steps: dict) -> str:
+    def _report_text(self, usb: str, name: str, device: str, rule: dict | None,
+                     steps: dict) -> str:
         """The whole finding as plain text, ready to be read by a person.
 
         Repeated lines are collapsed: a dongle that says the same thing forty
         times adds nothing but length, and the count says it better.
         """
         out = [f"Dongle: {usb} — {name or 'unnamed'}",
-               f"Audio device: {self._device_name(self._cfg.get('auto_device'))}",
+               f"Audio device: {device}",
                f"Program: {__version__}", ""]
         if rule is None:
             out.append("Result: no byte told the two states apart.")

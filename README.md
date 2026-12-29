@@ -9,9 +9,10 @@ switching on, the program does. Anything else is one click on the tray icon.
 
 ## What it does
 
-- **Automatic switching.** Pick your headphones once. The moment they turn on,
-  sound moves to them; when they turn off, it goes back to where it was. No click
-  at all.
+- **Automatic switching.** Tick your headphones once, one pair or all of them:
+  radio, Bluetooth, wired. The moment they turn on, sound moves to them; when they
+  turn off, it goes back to where it was. With several on, the ones turned on last
+  have the sound. No click at all.
 - **Wireless headsets on a USB dongle.** The dongle keeps the headset's audio
   endpoint alive whether it is powered on or off, so Windows never reports the
   change. Master Audio Switcher reads the dongle's own status report

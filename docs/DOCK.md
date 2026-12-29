@@ -94,7 +94,8 @@ exists to keep a browser page out, not you.
        "in_cycle": true, "is_default": true}
     ],
     "inputs": [ … the microphones, same shape … ],
-    "known_outputs": [ … devices seen before, present or not … ],
+    "known_outputs": [ … devices seen before, present or not; "followed": true
+                       on those the sound moves to by itself … ],
     "settings": { … every setting, including "theme" and "skin" … }
   }
 }

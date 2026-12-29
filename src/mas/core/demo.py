@@ -181,7 +181,7 @@ def install() -> None:
         config_path().write_text(json.dumps({
             "language": "en", "onboarded": True,
             "cycle": [SPEAKERS, HEADPHONES, MONITOR, WIRELESS],
-            "auto_device": WIRELESS, "mic_base": WEBCAM,
+            "auto_devices": [WIRELESS], "mic_base": WEBCAM,
         }), encoding="utf-8")
 
     from . import devices, language, meter, mixer, players
@@ -189,7 +189,6 @@ def install() -> None:
     devices.default_id = _default_id
     devices.calls_default_id = _calls_default_id
     devices.set_default = _set_default
-    devices.usb_ids_of = lambda device_id: None
     devices.is_active = present
     devices.Presence = _Presence
     meter._open = _open
